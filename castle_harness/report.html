@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Castle harness evolution</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #1b2626;
+        --muted: #495c5c;
+        --teal: #126764;
+        --line: #bdcac5;
+        --paper: #faf9f4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          16px/1.6 "Inter",
+          system-ui,
+          sans-serif;
+      }
+      main,
+      nav {
+        max-width: 1080px;
+        margin: auto;
+        padding: 0 clamp(18px, 4vw, 56px);
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 1.4rem;
+        min-height: 58px;
+        flex-wrap: wrap;
+      }
+      nav a,
+      a {
+        color: var(--teal);
+        text-underline-offset: 3px;
+      }
+      nav a:first-child {
+        font-weight: 750;
+        margin-right: auto;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 0.75rem;
+      }
+      h1,
+      h2 {
+        font-family: "STIX Two Text", Georgia, serif;
+        font-weight: 500;
+        line-height: 1.04;
+        letter-spacing: -0.035em;
+      }
+      h1 {
+        font-size: clamp(3rem, 8vw, 6rem);
+        max-width: 12ch;
+        margin: 1.5rem 0;
+      }
+      h2 {
+        font-size: clamp(2.1rem, 4vw, 3.25rem);
+        margin-bottom: 1.2rem;
+      }
+      h3 {
+        font-size: 1.05rem;
+      }
+      p {
+        max-width: 76ch;
+      }
+      .lead {
+        font-size: 1.2rem;
+        color: var(--muted);
+        max-width: 65ch;
+      }
+      main > section {
+        padding: 2.6rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .cards,
+      .views {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1rem;
+      }
+      .cards article {
+        border-top: 3px solid var(--teal);
+        padding: 1rem 0;
+      }
+      .cards b {
+        font:
+          500 clamp(1.7rem, 4vw, 3.2rem) / 1.2 Georgia,
+          serif;
+      }
+      .cards p,
+      small,
+      figcaption,
+      .pending {
+        color: var(--muted);
+      }
+      .grid {
+        overflow: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        white-space: nowrap;
+        text-align: left;
+        font-variant-numeric: tabular-nums;
+      }
+      td,
+      th {
+        padding: 0.55rem 0.6rem;
+        border-bottom: 1px solid var(--line);
+      }
+      thead {
+        background: #e8eeea;
+      }
+      th {
+        font-weight: 600;
+      }
+      .pass {
+        color: #116342;
+        font-weight: 700;
+      }
+      .fail {
+        color: #924821;
+        font-weight: 700;
+      }
+      figure {
+        margin: 0;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+        background: white;
+      }
+      .revision,
+      details {
+        margin: 1rem 0;
+      }
+      .views {
+        margin: 0.9rem 0;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--teal);
+      }
+      code,
+      pre {
+        font:
+          0.88em/1.5 "IBM Plex Mono",
+          ui-monospace,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      pre {
+        overflow: auto;
+        padding: 1rem;
+        color: #edf5f0;
+        background: #192b2b;
+        border-radius: 4px;
+      }
+      footer {
+        padding: 2rem 0;
+      }
+      @media (max-width: 620px) {
+        nav {
+          gap: 0.8rem;
+          font-size: 0.9rem;
+        }
+        .cards,
+        .views {
+          grid-template-columns: 1fr;
+        }
+        .cards article {
+          padding: 0.5rem 0;
+        }
+        .cards {
+          gap: 0.4rem;
+        }
+        main > section {
+          padding: 1.8rem 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="#top">Castle / Harness evolution</a><a href="#results">Results</a
+        ><a href="#method">Method</a><a href="#reproduce">Reproduce</a>
+      </nav>
+    </header>
+    <main id="top">
+      <section>
+        <h1>Castle harness evolution on a custom task set</h1>
+        <p class="lead">
+          <strong>The README benchmark remains unmeasured in this study.</strong>
+          This pilot excluded all nine benchmark structures. It used ten other structures
+          for final evaluation, so its success rate cannot be compared with the published
+          Castle rates.
+        </p>
+        <p>
+          The pilot used DeepSeek through SAIL with fresh memory and episode limits of
+          96 turns, 1M tokens, 200k simulation steps and one hour. The README gives each
+          episode 300 turns, 4M tokens, 2M simulation steps and three hours. It reports
+          Qwen on nine structures and Claude on those nine in two task orders, with memory
+          either cleared or carried forward after reflection.
+          <a href="https://github.com/lianegalanti/castle-harness/blob/4c6e4f0611ac98c9e83491db652c96a68c028af8/README.md#results">Upstream evaluation</a>.
+        </p>
+      </section>
+      <section id="results">
+        <h2>Success on ten custom pilot tasks</h2>
+        {{selection_note}}
+        <div class="cards">{{cards}}</div>
+        <p>
+          Snapshot from {{asof}}. The controller has verified {{development}} development
+          and selection episodes. “Held out” means these ten pilot structures were reserved
+          during reflection and checkpoint selection. Columns with the same Git revision
+          show the same episodes.
+        </p>
+        <div class="grid">
+          <table>
+            <thead>
+              <tr>
+                <th>Target</th>
+                <th>Parts</th>
+                <th>Base</th>
+                <th>Round 1</th>
+                <th>Round 2</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{table}}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section>
+        <h2>Inside one build</h2>
+        {{worked}}
+        <h3>What the actor did across the held-out targets</h3>
+        <p>
+          A part can start within the checker’s tolerance. The turn logs show whether the
+          actor actually requested a placement. Each column below counts only completed
+          episodes. A move request can be rejected by the motion planner.
+        </p>
+        <div class="grid">
+          <table>
+            <thead>
+              <tr>
+                <th>Checkpoint</th><th>Tasks with a move</th><th>Move requests</th>
+                <th>Parts correct</th><th>Stopped at token limit</th>
+              </tr>
+            </thead>
+            <tbody>{{actions}}</tbody>
+          </table>
+        </div>
+      </section>
+      <section id="method">
+        <h2>How the harness evolves</h2>
+        <h3>The control</h3>
+        <p>
+          Castle starts each agent with an empty memory, part dimensions and three
+          orthographic drawings. The agent chooses placements. The simulator executes one
+          move per turn. Passing requires the assembled parts to satisfy Castle’s pose,
+          orientation, support and stability checks.
+        </p>
+        <p>
+          All arms use <code>{{model}}</code> through SAIL with reasoning effort set to
+          none, a 4,096-token output limit, the same image prompt, and the same isolated
+          Python workspace with access to the drawings. The control starts with the upstream
+          tool set and zero evolved skills. Upstream’s published Claude continual-learning
+          run used another model and a different task suite.
+        </p>
+        <p>{{base_progress}}</p>
+        <h3>Reflection and selection</h3>
+        <p>
+          Each round exposes five distinct development trajectories, including tool calls,
+          outcomes and per-part diagnostics. The reflector can add, edit or remove Markdown
+          skills, Python tool implementations and function schemas. The controller commits
+          valid proposals against their selected Git parent. Skills enter the system prompt.
+          Tools take JSON arguments and execute inside the same offline namespace as the
+          control’s Python tool.
+        </p>
+        <p>
+          GEPA samples a parent from the per-instance Pareto frontier. Parent and child face
+          the same five tasks. A strict increase in the summed score admits the child to
+          evaluation on five separate validation tasks. Each score equals the binary pass
+          plus 0.1 times the fraction of parts correct. The highest mean validation score
+          selects each round’s checkpoint, with the earliest candidate winning ties. Only
+          the final comparison uses the ten held-out targets.
+          <a href="https://gepa-ai.github.io/gepa/">GEPA documentation</a>.
+        </p>
+        <h3>What changed in Git</h3>
+        {{history}}
+        <p>
+          One changed target moves the success rate by ten percentage points. Each distinct
+          checkpoint gets one hosted rollout per target. This pilot can show paired changes,
+          including regressions. It cannot isolate the effect of any single tool or estimate
+          variation across training runs.
+        </p>
+      </section>
+      <section id="reproduce">
+        <h2>Run provenance</h2>
+        <p>
+          The executable baseline is <code>{{base}}</code>. The dataset snapshot is
+          <code>0bf9ccdd51861eac5112280c6bbb601fdc3ca98c</code>. The manifest records the
+          accepted attempt and input checksums for every target.
+        </p>
+        <p>
+          Closed GPU allocations, including interrupted episodes, used {{hours}} GPU-hours
+          on physical GPU 0. The SAIL ledger
+          records {{requests}} requests and {{cost}} settled at the study’s token prices,
+          with {{reserved}} in outstanding reservations. The run limits are $20 and 48
+          GPU-hours.
+        </p>
+        <p>
+          From the pinned checkout, install the locked environment, stage the target list
+          from the manifest, set the authorized SAIL credential-file path, and run the
+          controller. The command resumes verified episodes and requires a free physical GPU
+          0.
+        </p>
+        <pre>
+pixi install --locked
+pixi run python -m castle_harness.pilot run
+pixi run python -m castle_harness.report runs/gepa-pilot site/dist</pre
+        >
+        <a href="study.json" download
+          >Download the manifest, normalized outcomes, lineage and trace hashes</a
+        >
+      </section>
+      <footer>
+        <a href="https://github.com/lianegalanti/castle-harness">Upstream Castle harness</a>
+        · <a href="https://github.com/smbml/castle-harness">Castle fork</a>
+      </footer>
+    </main>
+  </body>
+</html>

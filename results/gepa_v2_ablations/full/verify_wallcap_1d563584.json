@@ -1,0 +1,713 @@
+{
+  "rev": "1d563584ff9a6062515ab2e69b4c5b34d6df562e",
+  "tasks": [
+    "U0012",
+    "U0024",
+    "U0052"
+  ],
+  "max_wall_s": 5400.0,
+  "elapsed_s": 4735.1,
+  "passed": 3,
+  "total": 3,
+  "rows": [
+    {
+      "target_id": "U0012",
+      "parts": 30,
+      "order_index": 0,
+      "condition": "wipe",
+      "backend": "claude-sdk",
+      "model": "claude-haiku-4-5",
+      "passed": true,
+      "parts_correct": 30,
+      "failure_category": "none",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "sim_steps": 37062,
+      "wall_s": 2636.2490875719814,
+      "n_tool_calls": 32,
+      "tokens_per_part": 0.0,
+      "sim_steps_per_part": 1235.4,
+      "budget_exhausted": null,
+      "failing_checks": [],
+      "per_part_errors": [
+        {
+          "index": 0,
+          "position_error_m": 6.085237637513889e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 1,
+          "position_error_m": 5.768988695008168e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 2,
+          "position_error_m": 3.3622574662385336e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 3,
+          "position_error_m": 4.408993485638042e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 4,
+          "position_error_m": 0.00013517154374696543,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 5,
+          "position_error_m": 7.033667496855094e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 6,
+          "position_error_m": 0.00010083110312950092,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 7,
+          "position_error_m": 0.0001418234223475549,
+          "orientation_error_deg": 0.14803749444005213,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 8,
+          "position_error_m": 0.00016212942323648157,
+          "orientation_error_deg": 0.09691328528660301,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 9,
+          "position_error_m": 0.00017411944044533727,
+          "orientation_error_deg": 0.2502290688861673,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 10,
+          "position_error_m": 8.608452095801297e-05,
+          "orientation_error_deg": 0.23069979563490706,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 11,
+          "position_error_m": 0.00025263097153759923,
+          "orientation_error_deg": 0.6218085471340329,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 12,
+          "position_error_m": 0.00017111589399118818,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 13,
+          "position_error_m": 0.00012370746162739804,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 14,
+          "position_error_m": 0.00016292894659731335,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 15,
+          "position_error_m": 0.00021292004961230733,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 16,
+          "position_error_m": 0.00019734216544105946,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 17,
+          "position_error_m": 0.00025056418302226655,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 18,
+          "position_error_m": 0.0001759586723914655,
+          "orientation_error_deg": 0.09691328528660301,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 19,
+          "position_error_m": 0.00026415674628568867,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 20,
+          "position_error_m": 0.00024556506415628006,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 21,
+          "position_error_m": 0.0002674692430811798,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 22,
+          "position_error_m": 0.00017478455673881218,
+          "orientation_error_deg": 0.08846932034957805,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 23,
+          "position_error_m": 0.00029126339485137755,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 24,
+          "position_error_m": 0.00028519632758427924,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 25,
+          "position_error_m": 0.0003048706017013613,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 26,
+          "position_error_m": 0.0003030690016621525,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 27,
+          "position_error_m": 0.00013099923116703468,
+          "orientation_error_deg": 0.05595291023658669,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 28,
+          "position_error_m": 0.0004940166531867827,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 29,
+          "position_error_m": 0.00031368364791419,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        }
+      ],
+      "partial_score": 1.0
+    },
+    {
+      "target_id": "U0024",
+      "parts": 29,
+      "order_index": 0,
+      "condition": "wipe",
+      "backend": "claude-sdk",
+      "model": "claude-haiku-4-5",
+      "passed": true,
+      "parts_correct": 29,
+      "failure_category": "none",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "sim_steps": 33973,
+      "wall_s": 2489.7689781200606,
+      "n_tool_calls": 31,
+      "tokens_per_part": 0.0,
+      "sim_steps_per_part": 1171.4827586206898,
+      "budget_exhausted": null,
+      "failing_checks": [],
+      "per_part_errors": [
+        {
+          "index": 0,
+          "position_error_m": 4.434511852415052e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 1,
+          "position_error_m": 3.932400683551587e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 2,
+          "position_error_m": 4.0262579555655286e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 3,
+          "position_error_m": 2.1489193426442896e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 4,
+          "position_error_m": 7.953853535561907e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 5,
+          "position_error_m": 7.666201006908298e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 6,
+          "position_error_m": 0.00010007939427385329,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 7,
+          "position_error_m": 6.534001173270962e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 8,
+          "position_error_m": 0.00011603220326577361,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 9,
+          "position_error_m": 0.00012254091153997117,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 10,
+          "position_error_m": 0.00016190417718724972,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 11,
+          "position_error_m": 6.420644008784563e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 12,
+          "position_error_m": 7.013192949426572e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 13,
+          "position_error_m": 7.949762281570695e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 14,
+          "position_error_m": 0.00016115629921214933,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 15,
+          "position_error_m": 0.00016982224893056136,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 16,
+          "position_error_m": 0.00018589862878775707,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 17,
+          "position_error_m": 0.0004584943182844842,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 18,
+          "position_error_m": 0.00018826672496488625,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 19,
+          "position_error_m": 0.0004610887208270657,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 20,
+          "position_error_m": 0.00055334325209798,
+          "orientation_error_deg": 0.05595291023658669,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 21,
+          "position_error_m": 0.00019160323753811734,
+          "orientation_error_deg": 0.05595291023658669,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 22,
+          "position_error_m": 0.00019233652909044806,
+          "orientation_error_deg": 0.05595291023658669,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 23,
+          "position_error_m": 0.00021087552608351737,
+          "orientation_error_deg": 0.05595291023658669,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 24,
+          "position_error_m": 0.00011586404204305663,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 25,
+          "position_error_m": 6.26826675614283e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 26,
+          "position_error_m": 0.00017226680786202242,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 27,
+          "position_error_m": 0.00010128043265772828,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 28,
+          "position_error_m": 6.397935247466739e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        }
+      ],
+      "partial_score": 1.0
+    },
+    {
+      "target_id": "U0052",
+      "parts": 31,
+      "order_index": 0,
+      "condition": "wipe",
+      "backend": "claude-sdk",
+      "model": "claude-haiku-4-5",
+      "passed": true,
+      "parts_correct": 31,
+      "failure_category": "none",
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "sim_steps": 35562,
+      "wall_s": 2096.38171942404,
+      "n_tool_calls": 33,
+      "tokens_per_part": 0.0,
+      "sim_steps_per_part": 1147.1612903225807,
+      "budget_exhausted": null,
+      "failing_checks": [],
+      "per_part_errors": [
+        {
+          "index": 0,
+          "position_error_m": 0.0007164719784938104,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 1,
+          "position_error_m": 8.125541075053708e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 2,
+          "position_error_m": 6.982786499848932e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 3,
+          "position_error_m": 7.557745151715801e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 4,
+          "position_error_m": 5.962219504497674e-05,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 5,
+          "position_error_m": 0.00015644118986407572,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 6,
+          "position_error_m": 0.0001388777277725826,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 7,
+          "position_error_m": 0.00019392028955950982,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 8,
+          "position_error_m": 0.00015652062171568105,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 9,
+          "position_error_m": 0.0001450431801858202,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 10,
+          "position_error_m": 0.00021790328510707524,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 11,
+          "position_error_m": 0.0001861457955411353,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 12,
+          "position_error_m": 0.0005033069424500909,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 13,
+          "position_error_m": 0.00016567360345555473,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 14,
+          "position_error_m": 0.00024252565211945322,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 15,
+          "position_error_m": 0.0002288306436336645,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 16,
+          "position_error_m": 0.0002639763099309381,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 17,
+          "position_error_m": 0.0002735244815652077,
+          "orientation_error_deg": 0.03956468205889273,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 18,
+          "position_error_m": 0.0002789173085358019,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 19,
+          "position_error_m": 0.00023580294175777394,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 20,
+          "position_error_m": 0.0002738864970456558,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 21,
+          "position_error_m": 0.0002985242365227959,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 22,
+          "position_error_m": 0.0002764450822343703,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 23,
+          "position_error_m": 0.0001713436705804307,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 24,
+          "position_error_m": 0.0005943958392601333,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 25,
+          "position_error_m": 0.0006236080780273593,
+          "orientation_error_deg": 0.06852804019207596,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 26,
+          "position_error_m": 0.0011403511264705336,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 27,
+          "position_error_m": 0.00031158665152875915,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 28,
+          "position_error_m": 0.00029743792275866966,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 29,
+          "position_error_m": 0.0002840472996360074,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        },
+        {
+          "index": 30,
+          "position_error_m": 0.00029399487214985413,
+          "orientation_error_deg": 0.0,
+          "upright": true,
+          "correct": true
+        }
+      ],
+      "partial_score": 1.0
+    }
+  ]
+}

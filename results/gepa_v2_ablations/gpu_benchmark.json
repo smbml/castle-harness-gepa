@@ -1,0 +1,38 @@
+[
+  {
+    "mode": "single_process_1_world",
+    "episodes": 1,
+    "passed": 1,
+    "total_wall_s": 230.48,
+    "wall_per_episode_s": 230.48,
+    "sim_steps_total": 7507,
+    "sim_steps_per_s": 32.57
+  },
+  {
+    "mode": "batched_1proc_3_worlds",
+    "episodes": 3,
+    "passed": 3,
+    "total_wall_s": 405.49,
+    "wall_per_episode_s": 135.16,
+    "sim_steps_total": 22260,
+    "sim_steps_per_s": 54.9
+  },
+  {
+    "mode": "batched_1proc_6_worlds",
+    "episodes": 6,
+    "passed": 6,
+    "total_wall_s": 435.7,
+    "wall_per_episode_s": 72.62,
+    "sim_steps_total": 44519,
+    "sim_steps_per_s": 102.18
+  },
+  {
+    "mode": "competing_6_processes",
+    "episodes": 6,
+    "passed": 6,
+    "total_wall_s": 1338.32,
+    "wall_per_episode_s": 223.05,
+    "sim_steps_total": 44520,
+    "sim_steps_per_s": 33.27
+  }
+]

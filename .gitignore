@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+castle-runtime/
+/out_*/
+/videos/
+*.mp4
+.DS_Store
+/dataset/
+/runs/
+/.pixi/
+/.pixi-local/
+/.worktrees/

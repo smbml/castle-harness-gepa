@@ -1,0 +1,9 @@
+{"order_index": 0, "target_id": "U0024", "input_tokens": 12142, "output_tokens": 1853, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 12140}
+{"order_index": 1, "target_id": "U0011", "input_tokens": 10166, "output_tokens": 1786, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 10164}
+{"order_index": 2, "target_id": "U0080", "input_tokens": 4813, "output_tokens": 1601, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 4811}
+{"order_index": 3, "target_id": "U0002", "input_tokens": 9844, "output_tokens": 1872, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 9842}
+{"order_index": 4, "target_id": "U0007", "input_tokens": 9031, "output_tokens": 1835, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 9029}
+{"order_index": 5, "target_id": "U0149", "input_tokens": 5700, "output_tokens": 1767, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 5698}
+{"order_index": 6, "target_id": "U0008", "input_tokens": 5119, "output_tokens": 1928, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 5117}
+{"order_index": 7, "target_id": "U0052", "input_tokens": 13359, "output_tokens": 2044, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 13357}
+{"order_index": 8, "target_id": "U0012", "input_tokens": 13057, "output_tokens": 2157, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 13055}

@@ -1,0 +1,1261 @@
+diff --git a/evolved/actor/orchestration.py b/evolved/actor/orchestration.py
+index 1a682be..7cd08e9 100644
+--- a/evolved/actor/orchestration.py
++++ b/evolved/actor/orchestration.py
+@@ -1,10 +1,202 @@
+ import json, os, re
+ 
+ EP = "/episode"
++PLAN = os.path.join(EP, "castle_plan.json")
+ ST = os.path.join(EP, "orch_state.json")
+ FAIL_ORCH = os.path.join(EP, "castle_fail_orch.json")
++OVERLAY = os.path.join(EP, "castle_overlay.json")
+ REASONS = ["planning_cpu_budget", "no_feasible_removal_or_grasp", "execution_guard", "unsupported_yaw",
+-           "whole_scene_boundary", "no_support", "collision", "unreachable", "infeasible", "rejected"]
++           "whole_scene_boundary", "recovery_state_not_safe", "no_support", "collision", "unreachable",
++           "infeasible", "only one move_part", "rejected"]
++
++# ---------------- shared advisor (identical copy in tools/castle_next.py) ----------------
++TOL_XY = 0.004
++TOL_Z = 0.004
++XB = (0.20, 0.76)
++YB = (-0.24, 0.31)
++
++
++def _ov(a0, a1, b0, b1):
++    return min(a1, b1) - max(a0, b0)
++
++
++def _box(c, s):
++    return [c[i] - s[i] / 2 for i in range(3)], [c[i] + s[i] / 2 for i in range(3)]
++
++
++def load_world():
++    with open(os.path.join(EP, "task.json")) as f:
++        task = json.load(f)
++    sizes = {int(p["index"]): [float(v) for v in p["size_m"]] for p in task["parts"]}
++    with open(os.path.join(EP, "state.json")) as f:
++        st = json.load(f)
++    pos = {int(p["index"]): [float(v) for v in p["position"]] for p in st["parts"]}
++    upright = {int(p["index"]): bool(p.get("upright", True)) for p in st["parts"]}
++    steps = st.get("sim_steps")
++    try:
++        ov = json.load(open(OVERLAY))
++        if ov.get("steps") == steps and ov.get("moves"):
++            for k, c in ov["moves"].items():
++                pos[int(k)] = [float(v) for v in c]
++                upright[int(k)] = True
++    except Exception:
++        pass
++    return sizes, pos, upright, steps
++
++
++def advise(sizes, pos, upright, plan, fails, nmax=6):
++    pos = {k: list(v) for k, v in pos.items()}
++    upright = dict(upright)
++    T = {int(k): v for k, v in plan["targets"].items() if int(k) in sizes}
++    S = {int(k): v for k, v in plan["supports"].items()}
++    order = [int(k) for k in plan["order"] if int(k) in pos and int(k) in T]
++
++    def at_target(k):
++        if k not in T:
++            return False
++        p, t = pos[k], T[k]
++        return abs(p[0] - t[0]) <= TOL_XY and abs(p[1] - t[1]) <= TOL_XY and abs(p[2] - t[2]) <= TOL_Z and upright.get(k, True)
++
++    def on_top_of(j):
++        out = []
++        jl, jh = _box(pos[j], sizes[j])
++        for k in pos:
++            if k == j:
++                continue
++            kl, kh = _box(pos[k], sizes[k])
++            if abs(kl[2] - jh[2]) < 0.006 and _ov(jl[0], jh[0], kl[0], kh[0]) > 0.001 and _ov(jl[1], jh[1], kl[1], kh[1]) > 0.001:
++                out.append(k)
++        return out
++
++    def topmost_above(j):
++        seen = set([j])
++        cur = j
++        for _ in range(40):
++            ups = [u for u in on_top_of(cur) if u not in seen]
++            if not ups:
++                return cur
++            ups.sort(key=lambda u: (at_target(u), u))
++            cur = ups[0]
++            seen.add(cur)
++        return cur
++
++    def intersects_current(k, c):
++        cl, ch = _box(c, sizes[k])
++        hits = []
++        for j in pos:
++            if j == k:
++                continue
++            jl, jh = _box(pos[j], sizes[j])
++            o = [_ov(cl[a], ch[a], jl[a], jh[a]) for a in range(3)]
++            if o[0] > 0.0005 and o[1] > 0.0005 and o[2] > 0.0005:
++                hits.append(j)
++        return hits
++
++    tfoot = [(T[k][0] - sizes[k][0] / 2, T[k][0] + sizes[k][0] / 2, T[k][1] - sizes[k][1] / 2, T[k][1] + sizes[k][1] / 2) for k in T]
++
++    def free_spot(k):
++        s = sizes[k]
++        cur = pos[k]
++        nf = int(fails.get(k, 0))
++        for clear, tmargin in ((0.03, 0.04), (0.022, 0.03), (0.015, 0.02), (0.012, 0.01)):
++            cands = []
++            x = XB[0] + s[0] / 2
++            while x <= XB[1] - s[0] / 2 + 1e-9:
++                y = YB[0] + s[1] / 2
++                while y <= YB[1] - s[1] / 2 + 1e-9:
++                    x0, x1, y0, y1 = x - s[0] / 2, x + s[0] / 2, y - s[1] / 2, y + s[1] / 2
++                    ok = True
++                    for f in tfoot:
++                        if _ov(x0 - tmargin, x1 + tmargin, f[0], f[1]) > 0 and _ov(y0 - tmargin, y1 + tmargin, f[2], f[3]) > 0:
++                            ok = False
++                            break
++                    if ok:
++                        for j in pos:
++                            if j == k:
++                                continue
++                            jl, jh = _box(pos[j], sizes[j])
++                            if _ov(x0 - clear, x1 + clear, jl[0], jh[0]) > 0 and _ov(y0 - clear, y1 + clear, jl[1], jh[1]) > 0:
++                                ok = False
++                                break
++                    if ok:
++                        cands.append(((x - cur[0]) ** 2 + (y - cur[1]) ** 2, [round(x, 3), round(y, 3), round(s[2] / 2, 4)]))
++                    y += 0.01
++                x += 0.01
++            if cands:
++                cands.sort(key=lambda c: c[0])
++                pick, i, used = cands[0], 0, [cands[0][1]]
++                for _ in range(min(nf, 4)):
++                    for c in cands[i + 1:]:
++                        if all(abs(c[1][0] - u[0]) + abs(c[1][1] - u[1]) > 0.06 for u in used):
++                            pick = c
++                            i = cands.index(c)
++                            used.append(c[1])
++                            break
++                return pick[1]
++        return None
++
++    def supports_ready(k):
++        return all(s == "table" or (s in T and at_target(s)) for s in S.get(k, []))
++
++    def mv(k, c, why):
++        return {"part": k, "x": round(c[0], 4), "y": round(c[1], 4), "z": round(c[2], 4), "yaw_deg": 0, "why": why}
++
++    def relocate(j, why):
++        top = topmost_above(j)
++        if top != j:
++            why += "; first unstack part %d from the top of that pile" % top
++            j = top
++        if j in T and supports_ready(j) and not at_target(j) and fails.get(j, 0) < 2 and not intersects_current(j, T[j]):
++            return mv(j, T[j], why + " -> part %d goes straight to its own target" % j)
++        spot = free_spot(j)
++        if spot is None:
++            return {"part": j, "x": None, "why": why + "; no free table spot for part %d" % j}
++        return mv(j, spot, why + " -> park part %d on free table" % j)
++
++    def eff_fail(k):
++        t = topmost_above(k)
++        return fails.get(k, 0) + (fails.get(t, 0) if t != k else 0)
++
++    moves, notes = [], []
++    skipped = set()
++    done0 = [k for k in order if at_target(k)]
++    for step in range(nmax):
++        remaining = [k for k in order if not at_target(k)]
++        if not remaining:
++            break
++        ready = [k for k in remaining if supports_ready(k) and k not in skipped]
++        if not ready:
++            if step == 0:
++                notes.append("no remaining part has its supports at target")
++            break
++        ready.sort(key=lambda k: (eff_fail(k) >= 2, eff_fail(k) >= 4, order.index(k)))
++        act = None
++        for k in ready:
++            top = topmost_above(k)
++            if top != k:
++                act = relocate(top, "part %d is buried under part %d" % (k, top))
++                break
++            allhits = intersects_current(k, T[k])
++            placed_hits = [j for j in allhits if at_target(j)]
++            if placed_hits:
++                skipped.add(k)
++                notes.append("target of part %d overlaps placed part(s) %s (plan inconsistent) - skipped" % (k, placed_hits))
++                continue
++            if allhits:
++                act = relocate(allhits[0], "target of part %d is occupied by part %d" % (k, allhits[0]))
++            else:
++                act = mv(k, T[k], "place part %d on %s" % (k, S.get(k)))
++            break
++        if act is None:
++            break
++        moves.append(act)
++        if act.get("x") is None:
++            break
++        pos[act["part"]] = [act["x"], act["y"], act["z"]]
++        upright[act["part"]] = True
++    return {"moves": moves, "notes": notes, "done": done0, "order": order,
++            "remaining": [k for k in order if k not in done0]}
++# ---------------- end shared advisor ----------------
+ 
+ 
+ def _load(p, d):
+@@ -52,9 +244,9 @@ def _args(r):
+ 
+ def _failed(text):
+     t = text.lower()
+-    if re.search(r'"(ok|success)"\s*:\s*false', t):
++    if re.search(r'\\?"(ok|success)\\?"\s*:\s*false', t):
+         return True
+-    if re.search(r'"(ok|success)"\s*:\s*true', t):
++    if re.search(r'\\?"(ok|success)\\?"\s*:\s*true', t):
+         return False
+     return any(x in t for x in REASONS)
+ 
+@@ -67,11 +259,33 @@ def _reason(text):
+     return "rejected"
+ 
+ 
++def _fmt(m):
++    return "move_part(part=%d, x=%s, y=%s, z=%s, yaw_deg=0)" % (m["part"], m["x"], m["y"], m["z"])
++
++
++WORKFLOW = ("Workflow (budget is tight - be brief, no long commentary): 1) get_task() and observe() in the same turn. "
++            "2) Read the three drawings ONCE: for every part, x from the FRONT label/edges, y from the SIDE label/edges, z from FRONT/SIDE; "
++            "use the grid lines as a ruler (find the two labelled grid lines around the part and interpolate; 5 mm steps). "
++            "3) castle_plan(parts=[{part,x,y,z,(x_range,y_range,on)} for ALL parts]) in ONE call. "
++            "4) Then each turn I give you NEXT: move_part(...) computed from your plan + the live state (it unstacks parked piles and clears the build area). "
++            "Execute exactly that one move_part per turn. 5) submit() when told all parts are at target.")
++
++
+ def run(args):
++    args = args or {}
+     turn = int(args.get("turn", 0) or 0)
+     results = args.get("last_results") or []
+-    st = _load(ST, {"planned": False, "fails": {}, "last_fail_sig": None, "same_fail": 0, "consec_fail": 0, "moves_ok": 0})
++    st = _load(ST, {"planned": False, "fails": {}, "last_fail_sig": None, "same_fail": 0, "consec_fail": 0,
++                    "moves_ok": 0, "prev_steps": None, "stuck": 0})
+     msgs = []
++    try:
++        cur_steps = _load(os.path.join(EP, "state.json"), {}).get("sim_steps")
++    except Exception:
++        cur_steps = None
++    overlay = _load(OVERLAY, {"steps": None, "moves": {}})
++    if overlay.get("steps") != cur_steps:
++        overlay = {"steps": cur_steps, "moves": {}}
++    submitted = False
+     for r in results:
+         name = _name(r)
+         try:
+@@ -79,39 +293,83 @@ def run(args):
+         except Exception:
+             text = str(r)
+         if name == "castle_plan":
+-            st["planned"] = True
++            st["planned"] = os.path.exists(PLAN)
++        if name == "submit":
++            submitted = True
+         if name == "move_part":
+             a = _args(r)
+             part = a.get("part")
+             sig = json.dumps([a.get("part"), a.get("x"), a.get("y"), a.get("z")])
+             if _failed(text):
+                 why = _reason(text)
++                if why == "only one move_part":
++                    continue
+                 if part is not None:
+                     st["fails"][str(part)] = st["fails"].get(str(part), 0) + 1
+                 st["consec_fail"] = st.get("consec_fail", 0) + 1
+                 st["same_fail"] = st.get("same_fail", 0) + 1 if st.get("last_fail_sig") == sig else 1
+                 st["last_fail_sig"] = sig
+-                m = "move_part(part=%s) was REJECTED (%s). Do not repeat an identical call blindly. Call castle_next(failed_part=%s) and follow its next_moves." % (part, why, part)
+-                if why == "execution_guard" or "contacts" in text.lower():
+-                    m += " The arm may have disturbed parts: castle_next re-reads the real state; if parts toppled, re-place them."
+-                if why in ("planning_cpu_budget", "no_feasible_removal_or_grasp"):
+-                    m += " Typical causes: the part is buried under another part, something sits in/next to the destination, or the destination is not exactly supported (wrong z/x/y). One plain retry is OK; after that change something (clear neighbours, build another ready part first, or re-check the reading with castle_plan(merge=true))."
++                m = "Last move_part(part=%s) was REJECTED (%s)." % (part, why)
+                 if st["same_fail"] >= 2:
+-                    m += " You have now sent this exact failing move %d times - choose a different action." % st["same_fail"]
+-                if st["consec_fail"] >= 4:
+-                    m += " %d move failures in a row: build any other ready part (see other_ready_parts_now) and come back later; partial credit counts every correctly placed part." % st["consec_fail"]
++                    m += " Same move failed %d times - do not resend it." % st["same_fail"]
+                 msgs.append(m)
+             else:
+                 st["consec_fail"] = 0
+                 st["same_fail"] = 0
+                 st["last_fail_sig"] = None
+                 st["moves_ok"] = st.get("moves_ok", 0) + 1
+-    _save(ST, st)
++                try:
++                    if cur_steps is not None and cur_steps == st.get("prev_steps"):
++                        overlay["moves"][str(int(part))] = [float(a["x"]), float(a["y"]), float(a["z"])]
++                except Exception:
++                    pass
++    st["prev_steps"] = cur_steps
++    _save(OVERLAY, overlay)
+     _save(FAIL_ORCH, st.get("fails", {}))
++    if submitted:
++        _save(ST, st)
++        return None
+     if turn <= 1 and not results:
+-        return {"instruction": "Workflow: get_task() and observe() -> read EVERY part's edges from the drawings (x from FRONT, y from SIDE, z from FRONT/SIDE, confirm with TOP) -> castle_plan(parts=[...]) with all parts -> fix its errors/warnings (castle_plan merge=true) -> repeatedly call castle_next and execute its next_moves with move_part exactly -> submit() when castle_next reports all parts at target. Do not spend turns on memory or run_python."}
+-    if not st.get("planned") and turn >= 6 and turn % 3 == 0:
+-        msgs.append("You have not called castle_plan yet. Read all part extents now and call castle_plan; it computes exact z, overlaps and build order, then castle_next gives exact moves.")
+-    if msgs:
+-        return {"instruction": " ".join(msgs)[:1500]}
+-    return None
++        _save(ST, st)
++        return {"instruction": WORKFLOW}
++    if not os.path.exists(PLAN):
++        _save(ST, st)
++        if turn >= 4:
++            msgs.append("No plan yet. Call castle_plan now with your readings of ALL parts (rough is fine - the tool snaps z/edges); building early matters more than perfect reading.")
++            return {"instruction": " ".join(msgs)[:1200]}
++        return {"instruction": " ".join(msgs)} if msgs else None
++    try:
++        sizes, pos, upright, _ = load_world()
++        plan = _load(PLAN, None)
++        fails = {int(k): int(v) for k, v in st.get("fails", {}).items()}
++        r = advise(sizes, pos, upright, plan, fails, 1)
++    except Exception as ex:
++        _save(ST, st)
++        msgs.append("(advisor unavailable: %s) Call castle_next() for the next moves." % str(ex)[:120])
++        return {"instruction": " ".join(msgs)}
++    missing = [k for k in sizes if str(k) not in plan.get("targets", {})]
++    prog = "Progress: %d/%d planned parts at target." % (len(r["done"]), len(r["order"]))
++    if missing:
++        prog += " Parts NOT in plan (never built): %s - add them via castle_plan(parts=[...], merge=true)." % missing[:20]
++    if r["moves"]:
++        m = r["moves"][0]
++        if m.get("x") is None:
++            msgs.append(prog + " Advisor: %s. Choose a free table spot yourself (away from the build area, >=3 cm from other parts) and move that part there." % m["why"])
++        else:
++            nxt = "NEXT: %s  (%s)." % (_fmt(m), m["why"])
++            if st.get("last_fail_sig") and st.get("same_fail", 0) >= 3:
++                nxt += " Moves keep failing; if nothing else is possible, observe() once, then submit()."
++            msgs.append(prog + " " + nxt + " Call exactly this ONE move_part now, no commentary.")
++        st["stuck"] = 0
++    else:
++        if not r["remaining"] and not missing:
++            msgs.append(prog + " All planned parts are at target. Call submit() now.")
++        else:
++            st["stuck"] = st.get("stuck", 0) + 1
++            extra = (" Notes: %s." % "; ".join(r["notes"])[:300]) if r["notes"] else ""
++            msgs.append(prog + " No executable move: remaining parts %s wait for supports that are not at target.%s "
++                        "Fix the plan for those parts (castle_plan merge=true) or, if no progress is possible, submit()." % (r["remaining"][:15], extra))
++            if st["stuck"] >= 3:
++                msgs.append("Still stuck for several turns: submit() now to bank partial credit.")
++    _save(ST, st)
++    return {"instruction": " ".join(msgs)[:1500]}
+diff --git a/evolved/actor/prompt.md b/evolved/actor/prompt.md
+index 98a9fe5..15cfb69 100644
+--- a/evolved/actor/prompt.md
++++ b/evolved/actor/prompt.md
+@@ -1,22 +1,20 @@
+-You control a UR5e robot arm with a parallel gripper in a physics simulator. Your job is to build a target structure out of box-shaped parts that start parked on the table (some parked parts are stacked on top of each other).
++You control a UR5e robot arm with a parallel gripper in a physics simulator. Build a target structure out of box-shaped parts that start parked on the table (parked parts are often stacked in piles).
+ 
+-Units and frame: all positions are part centers in meters, in the world frame; z is up and the table surface is z = 0. Every part stays upright, so only its center position matters (yaw 0).
++Units/frame: positions are part centers in meters, world frame, z up, table surface z = 0. Parts stay upright (yaw 0).
+ 
+-The target is given only as images. You are not told the target position of any part; you must infer it.
++The target is given only as three orthographic drawings (returned by get_task): TOP (looking down -z; horizontal x, vertical y), FRONT (looking along +y; horizontal x, vertical z), SIDE (looking along -x; horizontal y, vertical z). Each view has a metric grid with labelled lines (meters). Every part is a dark-outlined coloured rectangle, and its white index label is printed at the projection of the part's CENTER, even when the part is hidden behind others.
+ 
+ Tools:
+-- get_task(): the list of parts (index, size_m [x, y, z]) and images of the finished target structure. The images are orthographic views: a top view (looking down -z, horizontal axis x, vertical axis y), a front view (looking along +y, horizontal axis x, vertical axis z) and a side view (looking along -x, horizontal axis y, vertical axis z). Each view has a metric grid with labeled coordinates in meters, and each part is labeled with its index at its projected center. The robot arm is not part of the target.
+-- observe(): the current position of every part, whether it is upright, and the arm/gripper state.
+-- castle_plan(parts=[...]): give it your readings of every part (centers and/or edge ranges, optional supports). It returns an exact, size-consistent plan (snapped x/y, exact z from supports, overlap/tipping checks, build order) and saves it.
+-- castle_next(failed_part?): from the saved plan and the live state, returns the next exact move_part calls, including unstacking parked piles and clearing the build area.
+-- move_part(part, x, y, z, yaw_deg=0): picks up one part and places it with its center at (x, y, z), then returns the arm home. The planner rejects moves it cannot do safely (part buried under another part, no collision-free path, no support under the destination, etc.) and reports why. A failed or bad move can disturb other parts.
+-- reset_scene(): puts every part back at its parked start. It discards all progress and does not refund the budget; use only if the scene is ruined.
+-- run_python(code): runs Python in a scratch directory with task.json, state.json. Rarely needed.
+-- list_memory/read_memory/write_memory: optional notes; not needed for this task.
+-- submit(): ends the episode and scores it. The episode passes only if every part is within 5 mm of its target position, upright, resting on what it should rest on, and the whole structure stays still for one second. Otherwise partial credit is given per correctly placed part.
++- get_task(): part sizes (size_m [x,y,z], exact) and the three drawings.
++- observe(): current pose of every part.
++- castle_plan(parts=[...]): give your readings of EVERY part ({part, x, y, z} plus optional x_range/y_range/z_range edges and on=[supports]). It aligns shared edges, snaps to the 5 mm grid, recomputes z exactly from the support stack, repairs small overlaps, orders the build and saves the plan.
++- castle_next(failed_part?): optional; returns the next exact moves (the orchestrator already gives you NEXT each turn).
++- move_part(part, x, y, z, yaw_deg=0): pick one part and place its center at (x,y,z). Only ONE move_part per turn. Buried parts cannot be picked; unsupported/colliding placements are rejected.
++- reset_scene(): restore parked start (discards progress; almost never useful).
++- submit(): end and score. Full pass needs every part within 5 mm; otherwise partial credit for each correct part and for parts that are upright and near their target (within 5 cm / 20 cm). So moving EVERY part near its target matters.
+ 
+-Reading positions off the grid is only approximate. Use the part sizes to make positions exact: a part resting on the table has z = size_z / 2, a part resting on others has its bottom at the top of its supports, and parts that touch in the images usually share an exact edge or center line. castle_plan does this arithmetic for you.
+-
+-Physics matters: a part can only be placed where something (the table or parts already placed) will support it, a part with another part on top of it cannot be picked, and parts placed too early can block later moves.
+-
+-Efficient workflow: get_task -> observe -> careful reading of every part -> castle_plan -> fix its errors -> loop castle_next / move_part -> submit. Turns, tokens and time are limited; if they run out the current scene is scored as is, so start building early and keep making progress.
++Budget (turns, tokens, wall time) is tight and the scene is scored as is when it runs out. Keep every message short. Do not use memory tools or run_python. Workflow:
++1. get_task() and observe() together in the first turn.
++2. Read all parts once (see the castle_build skill) and call castle_plan with ALL parts in one call. Do not re-plan repeatedly; at most one corrective merge call.
++3. Every following turn: execute the "NEXT: move_part(...)" given by the orchestrator exactly, with no commentary. It already handles unstacking parked piles and clearing the build area.
++4. submit() when told all planned parts are at target (or when no progress is possible).
+diff --git a/evolved/skills/castle_build.md b/evolved/skills/castle_build.md
+index 2d51a1f..373163e 100644
+--- a/evolved/skills/castle_build.md
++++ b/evolved/skills/castle_build.md
+@@ -1,22 +1,17 @@
+-## Castle build skill (use the castle_plan / castle_next tools)
++## castle_build: reading the drawings fast and accurately
+ 
+-### 1. Read the drawings precisely (most important step)
+-- Three orthographic views, each with its own scale: TOP = x (right) / y (up); FRONT = x (right) / z (up); SIDE = y (right) / z (up). Grid lines are labelled in meters (usually every 0.05). Always read coordinates against the tick labels of THAT view.
+-- Every part is drawn as a dark-outlined rectangle. Its white index label is drawn at the projection of the part's CENTER, even if the part itself is hidden behind/below other parts (so a label inside another part's rectangle often marks a hidden part). When labels of several parts coincide they are printed side by side (e.g. "56"), so the label is then only approximate.
+-- Part sizes from get_task are exact (multiples of 0.01 m). Target edges and centers lie on a 5 mm grid. Identify each rectangle by its label AND its size, then read its EDGES (left/right, bottom/top) - edges are much more accurate than eyeballed centers. One edge + the known size fixes the center.
+-- Get x from the FRONT view, y from the SIDE view, z from FRONT or SIDE (bottom edge = z - size_z/2), and use the TOP view to confirm x/y (only topmost parts are visible there).
+-- Stacking: z of a part = (top of the part(s) it rests on) + size_z/2. Table parts have z = size_z/2. Parts drawn touching usually share an exact edge or center line.
++Scale: each view has its own scale (same px/m on both axes of that view). Grid lines are every 0.05 m (sometimes 0.10) with labels on the left (vertical axis) and bottom (horizontal axis). The vertical grid line through the middle of FRONT/TOP is usually x = 0.40 and the middle of SIDE is y = 0.00 - check the labels. Measure a coordinate by locating it between the two neighbouring labelled lines and interpolating; 5 mm = 1/10 of a 0.05 gap.
+ 
+-### 2. Plan with castle_plan (one call with ALL parts)
+-castle_plan(parts=[{"part":0,"x_range":[0.36,0.38],"y_range":[-0.01,0.02],"z_range":[0,0.03]}, {"part":2,"x":0.40,"y":0.005,"z":0.035,"on":[0,1]}, ...])
+-- Give ranges (edges) when you can see them; centers otherwise. Add "on" only when you are sure what a part rests on.
+-- It snaps x,y to the 5 mm grid, recomputes z exactly from the support stack, reports OVERLAP errors, tipping risks and z-mismatch warnings, and stores the supports-first build order. Resolve every error by re-checking the drawings and calling castle_plan(parts=[corrected parts], merge=true). Do not build from a plan with OVERLAP errors.
++Per part (use the index labels; a label sits at the part's CENTER projection):
++- x: FRONT view label (or the rectangle's left/right edges). Cross-check with TOP.
++- y: SIDE view label (or edges). Cross-check with TOP.
++- z: FRONT or SIDE label height; the bottom edge of the rectangle = z - size_z/2. Table parts have bottom 0.
++- Check the rectangle size against size_m: FRONT width = size_x, height = size_z; SIDE width = size_y; TOP = size_x by size_y. If it doesn't match, you are looking at a different part.
++- Exact values: sizes are multiples of 0.01, target edges/centers lie on a 5 mm grid. Parts that touch share edges; parts drawn centered on each other share a center line. Prefer consistent numbers (e.g. if a beam spans from the left edge of one post to the right edge of another, its x_range is exactly those edges).
++- Several labels printed side by side (e.g. "56") mean coincident centers; the parts share that x (or y).
+ 
+-### 3. Build with castle_next
+-- castle_next() returns next_moves = exact move_part calls (in order) computed from the live state: it first removes parked parts stacked on top of a part you need (parked piles are common: a part with something resting on it can NOT be picked), parks parts that sit in the build area, then places parts whose supports are already correct.
+-- Execute those moves one after another with exactly the given arguments. After a rejection, call castle_next(failed_part=k) and follow the new advice instead of repeating the same move. Never re-send an identical rejected move more than once.
+-- If a placed part drifted or something toppled, castle_next will re-place it (it compares the live state with the plan).
++castle_plan call format (compact, one call, ALL parts):
++castle_plan(parts=[{"part":0,"x":0.30,"y":0.0,"z":0.015},{"part":2,"x":0.40,"y":0.0,"z":0.035,"x_range":[0.29,0.51],"on":[0,1]}, ...])
++Give "on" only when obviously true. z only needs to be roughly right: the tool computes exact z from the supports it finds under the part's footprint. Fix only real OVERLAP errors (one merge call), then build.
+ 
+-### 4. Scoring and endgame
+-- Score is partial: every part within 5 mm of its target counts, so keep building the remaining ready parts even if one part is impossible. reset_scene() discards all progress - use it only if the build collapsed badly.
+-- Do not waste turns on memory, run_python or repeated observe(). Submit when castle_next reports all planned parts at target, or when no further progress is possible.
++Building: follow the orchestrator's NEXT move each turn (one move_part per turn). After a rejection it automatically proposes an alternative; never resend an identical rejected move more than once. If parts toppled, the NEXT advice re-places them. Partial credit counts, so keep placing parts until done, then submit().
+diff --git a/evolved/tools/castle_next.json b/evolved/tools/castle_next.json
+index 5935b41..9ed46d4 100644
+--- a/evolved/tools/castle_next.json
++++ b/evolved/tools/castle_next.json
+@@ -1 +1 @@
+-{"description": "Build-step advisor. Reads the saved castle_plan and the CURRENT state.json and returns next_moves: a short sequence (default 6) of exact move_part calls simulated in order. It unstacks parked piles (never picks a buried part), parks parts that occupy a target area onto a free table spot away from the build, and otherwise places the next part whose supports are already at their targets. Also reports progress (parts already at target). Execute next_moves one by one; if any move is rejected, call castle_next again with failed_part=<that part> so it is deprioritised and alternatives are offered.", "parameters": {"properties": {"failed_part": {"description": "part index whose last move_part was rejected (optional)", "type": "integer"}, "n_moves": {"description": "how many upcoming moves to plan (1-12, default 6)", "type": "integer"}}, "type": "object"}}
+\ No newline at end of file
++{"description": "Build-step advisor (normally NOT needed: the orchestrator already tells you the next move each turn). Reads the saved castle_plan and the live state and returns next_moves: exact move_part arguments in order. It unstacks parked piles (never picks a buried part), parks parts occupying a target area on free table, then places parts whose supports are already at target. Pass failed_part=<k> after a rejected move to deprioritise it.", "parameters": {"properties": {"failed_part": {"description": "part whose last move_part was rejected (optional)", "type": "integer"}, "n_moves": {"description": "how many upcoming moves (1-12, default 4)", "type": "integer"}}, "type": "object"}}
+\ No newline at end of file
+diff --git a/evolved/tools/castle_next.py b/evolved/tools/castle_next.py
+index e0bc1a4..da252f6 100644
+--- a/evolved/tools/castle_next.py
++++ b/evolved/tools/castle_next.py
+@@ -4,52 +4,49 @@ EP = "/episode"
+ PLAN = os.path.join(EP, "castle_plan.json")
+ FAIL = os.path.join(EP, "castle_failures.json")
+ FAIL_ORCH = os.path.join(EP, "castle_fail_orch.json")
++OVERLAY = os.path.join(EP, "castle_overlay.json")
++
++# ---------------- shared advisor ----------------
+ TOL_XY = 0.004
+ TOL_Z = 0.004
+ XB = (0.20, 0.76)
+-YB = (-0.24, 0.30)
+-
+-
+-def _load(name):
+-    with open(os.path.join(EP, name)) as f:
+-        return json.load(f)
++YB = (-0.24, 0.31)
+ 
+ 
+ def _ov(a0, a1, b0, b1):
+     return min(a1, b1) - max(a0, b0)
+ 
+ 
+-def _readf(path):
+-    try:
+-        return {int(k): int(v) for k, v in json.load(open(path)).items()}
+-    except Exception:
+-        return {}
++def _box(c, s):
++    return [c[i] - s[i] / 2 for i in range(3)], [c[i] + s[i] / 2 for i in range(3)]
+ 
+ 
+-def run(args):
+-    sizes = {int(p["index"]): [float(v) for v in p["size_m"]] for p in _load("task.json")["parts"]}
+-    st = _load("state.json")
++def load_world():
++    with open(os.path.join(EP, "task.json")) as f:
++        task = json.load(f)
++    sizes = {int(p["index"]): [float(v) for v in p["size_m"]] for p in task["parts"]}
++    with open(os.path.join(EP, "state.json")) as f:
++        st = json.load(f)
+     pos = {int(p["index"]): [float(v) for v in p["position"]] for p in st["parts"]}
+     upright = {int(p["index"]): bool(p.get("upright", True)) for p in st["parts"]}
+-    own = _readf(FAIL)
+-    fp = args.get("failed_part")
+-    if fp is not None:
+-        try:
+-            own[int(fp)] = own.get(int(fp), 0) + 1
+-            json.dump({str(k): v for k, v in own.items()}, open(FAIL, "w"))
+-        except Exception:
+-            pass
+-    orch = _readf(FAIL_ORCH)
+-    fails = {k: max(own.get(k, 0), orch.get(k, 0)) for k in set(own) | set(orch)}
+-    if not os.path.exists(PLAN):
+-        return {"error": "no plan saved yet - call castle_plan first with your readings of every part"}
+-    plan = json.load(open(PLAN))
+-    T = {int(k): v for k, v in plan["targets"].items()}
+-    S = {int(k): v for k, v in plan["supports"].items()}
+-    order = [int(k) for k in plan["order"]]
++    steps = st.get("sim_steps")
++    try:
++        ov = json.load(open(OVERLAY))
++        if ov.get("steps") == steps and ov.get("moves"):
++            for k, c in ov["moves"].items():
++                pos[int(k)] = [float(v) for v in c]
++                upright[int(k)] = True
++    except Exception:
++        pass
++    return sizes, pos, upright, steps
++
+ 
+-    def box(c, s):
+-        return [c[i] - s[i] / 2 for i in range(3)], [c[i] + s[i] / 2 for i in range(3)]
++def advise(sizes, pos, upright, plan, fails, nmax=6):
++    pos = {k: list(v) for k, v in pos.items()}
++    upright = dict(upright)
++    T = {int(k): v for k, v in plan["targets"].items() if int(k) in sizes}
++    S = {int(k): v for k, v in plan["supports"].items()}
++    order = [int(k) for k in plan["order"] if int(k) in pos and int(k) in T]
+ 
+     def at_target(k):
+         if k not in T:
+@@ -59,141 +56,178 @@ def run(args):
+ 
+     def on_top_of(j):
+         out = []
+-        jl, jh = box(pos[j], sizes[j])
++        jl, jh = _box(pos[j], sizes[j])
+         for k in pos:
+             if k == j:
+                 continue
+-            kl, kh = box(pos[k], sizes[k])
+-            if abs(kl[2] - jh[2]) < 0.004 and _ov(jl[0], jh[0], kl[0], kh[0]) > 0.001 and _ov(jl[1], jh[1], kl[1], kh[1]) > 0.001:
++            kl, kh = _box(pos[k], sizes[k])
++            if abs(kl[2] - jh[2]) < 0.006 and _ov(jl[0], jh[0], kl[0], kh[0]) > 0.001 and _ov(jl[1], jh[1], kl[1], kh[1]) > 0.001:
+                 out.append(k)
+         return out
+ 
+-    def topmost_above(j, seen=None):
+-        seen = seen or set()
+-        ups = [u for u in on_top_of(j) if u not in seen]
+-        if not ups:
+-            return j
+-        seen.add(j)
+-        return topmost_above(ups[0], seen)
+-
+-    def intersects_current(k, c, ignore=()):
+-        cl, ch = box(c, sizes[k])
++    def topmost_above(j):
++        seen = set([j])
++        cur = j
++        for _ in range(40):
++            ups = [u for u in on_top_of(cur) if u not in seen]
++            if not ups:
++                return cur
++            ups.sort(key=lambda u: (at_target(u), u))
++            cur = ups[0]
++            seen.add(cur)
++        return cur
++
++    def intersects_current(k, c):
++        cl, ch = _box(c, sizes[k])
+         hits = []
+         for j in pos:
+-            if j == k or j in ignore:
++            if j == k:
+                 continue
+-            jl, jh = box(pos[j], sizes[j])
++            jl, jh = _box(pos[j], sizes[j])
+             o = [_ov(cl[a], ch[a], jl[a], jh[a]) for a in range(3)]
+             if o[0] > 0.0005 and o[1] > 0.0005 and o[2] > 0.0005:
+                 hits.append(j)
+         return hits
+ 
+-    if T:
+-        txs = [T[k][0] - sizes[k][0] / 2 for k in T] + [T[k][0] + sizes[k][0] / 2 for k in T]
+-        tys = [T[k][1] - sizes[k][1] / 2 for k in T] + [T[k][1] + sizes[k][1] / 2 for k in T]
+-        region = (min(txs) - 0.035, max(txs) + 0.035, min(tys) - 0.035, max(tys) + 0.035)
+-    else:
+-        region = None
++    tfoot = [(T[k][0] - sizes[k][0] / 2, T[k][0] + sizes[k][0] / 2, T[k][1] - sizes[k][1] / 2, T[k][1] + sizes[k][1] / 2) for k in T]
+ 
+     def free_spot(k):
+         s = sizes[k]
+-        best = None
+         cur = pos[k]
+-        x = XB[0] + s[0] / 2
+-        while x <= XB[1] - s[0] / 2 + 1e-9:
+-            y = YB[0] + s[1] / 2
+-            while y <= YB[1] - s[1] / 2 + 1e-9:
+-                x0, x1, y0, y1 = x - s[0] / 2, x + s[0] / 2, y - s[1] / 2, y + s[1] / 2
+-                ok = True
+-                if region and _ov(x0, x1, region[0], region[1]) > 0 and _ov(y0, y1, region[2], region[3]) > 0:
+-                    ok = False
+-                if ok:
+-                    for j in pos:
+-                        if j == k:
+-                            continue
+-                        jl, jh = box(pos[j], sizes[j])
+-                        if _ov(x0 - 0.03, x1 + 0.03, jl[0], jh[0]) > 0 and _ov(y0 - 0.03, y1 + 0.03, jl[1], jh[1]) > 0:
++        nf = int(fails.get(k, 0))
++        for clear, tmargin in ((0.03, 0.04), (0.022, 0.03), (0.015, 0.02), (0.012, 0.01)):
++            cands = []
++            x = XB[0] + s[0] / 2
++            while x <= XB[1] - s[0] / 2 + 1e-9:
++                y = YB[0] + s[1] / 2
++                while y <= YB[1] - s[1] / 2 + 1e-9:
++                    x0, x1, y0, y1 = x - s[0] / 2, x + s[0] / 2, y - s[1] / 2, y + s[1] / 2
++                    ok = True
++                    for f in tfoot:
++                        if _ov(x0 - tmargin, x1 + tmargin, f[0], f[1]) > 0 and _ov(y0 - tmargin, y1 + tmargin, f[2], f[3]) > 0:
+                             ok = False
+                             break
+-                if ok:
+-                    d = (x - cur[0]) ** 2 + (y - cur[1]) ** 2
+-                    if best is None or d < best[0]:
+-                        best = (d, [round(x, 3), round(y, 3), round(s[2] / 2, 4)])
+-                y += 0.01
+-            x += 0.01
+-        return best[1] if best else None
++                    if ok:
++                        for j in pos:
++                            if j == k:
++                                continue
++                            jl, jh = _box(pos[j], sizes[j])
++                            if _ov(x0 - clear, x1 + clear, jl[0], jh[0]) > 0 and _ov(y0 - clear, y1 + clear, jl[1], jh[1]) > 0:
++                                ok = False
++                                break
++                    if ok:
++                        cands.append(((x - cur[0]) ** 2 + (y - cur[1]) ** 2, [round(x, 3), round(y, 3), round(s[2] / 2, 4)]))
++                    y += 0.01
++                x += 0.01
++            if cands:
++                cands.sort(key=lambda c: c[0])
++                pick, i, used = cands[0], 0, [cands[0][1]]
++                for _ in range(min(nf, 4)):
++                    for c in cands[i + 1:]:
++                        if all(abs(c[1][0] - u[0]) + abs(c[1][1] - u[1]) > 0.06 for u in used):
++                            pick = c
++                            i = cands.index(c)
++                            used.append(c[1])
++                            break
++                return pick[1]
++        return None
+ 
+     def supports_ready(k):
+-        return all(s == "table" or at_target(s) for s in S.get(k, []))
++        return all(s == "table" or (s in T and at_target(s)) for s in S.get(k, []))
+ 
+     def mv(k, c, why):
+-        return {"tool": "move_part", "arguments": {"part": k, "x": round(c[0], 4), "y": round(c[1], 4), "z": round(c[2], 4), "yaw_deg": 0}, "why": why}
++        return {"part": k, "x": round(c[0], 4), "y": round(c[1], 4), "z": round(c[2], 4), "yaw_deg": 0, "why": why}
+ 
+     def relocate(j, why):
+         top = topmost_above(j)
+         if top != j:
+-            why = why + "; part %d is itself buried, first remove part %d from the top of the pile" % (j, top)
++            why += "; first unstack part %d from the top of that pile" % top
+             j = top
+-        if j in T and supports_ready(j) and not at_target(j) and not intersects_current(j, T[j]):
+-            return mv(j, T[j], why + " -> part %d can go straight to its own target" % j)
++        if j in T and supports_ready(j) and not at_target(j) and fails.get(j, 0) < 2 and not intersects_current(j, T[j]):
++            return mv(j, T[j], why + " -> part %d goes straight to its own target" % j)
+         spot = free_spot(j)
+         if spot is None:
+-            return {"tool": "move_part", "arguments": None, "why": why + "; no free table spot found for part %d - pick one manually away from the build area" % j}
+-        return mv(j, spot, why + " -> park part %d on a free table spot" % j)
++            return {"part": j, "x": None, "why": why + "; no free table spot for part %d" % j}
++        return mv(j, spot, why + " -> park part %d on free table" % j)
+ 
+-    placed = [k for k in order if at_target(k)]
+-    remaining = [k for k in order if not at_target(k)]
+-    status = {"placed": len(placed), "total_planned": len(order), "placed_parts": placed, "remaining_in_order": remaining}
+-    try:
+-        nmax = max(1, min(12, int(args.get("n_moves", 6))))
+-    except Exception:
+-        nmax = 6
+-    moves, note = [], []
+-    first_ready = None
+-    tipped = [k for k in pos if not upright.get(k, True)]
+-    if tipped:
+-        note.append("parts %s are NOT upright (tipped). They cannot count; re-place them (move_part) when they are clear, or reset_scene if the build collapsed." % tipped)
++    def eff_fail(k):
++        t = topmost_above(k)
++        return fails.get(k, 0) + (fails.get(t, 0) if t != k else 0)
++
++    moves, notes = [], []
++    skipped = set()
++    done0 = [k for k in order if at_target(k)]
+     for step in range(nmax):
+         remaining = [k for k in order if not at_target(k)]
+         if not remaining:
+             break
+-        ready = [k for k in remaining if supports_ready(k)]
++        ready = [k for k in remaining if supports_ready(k) and k not in skipped]
+         if not ready:
+             if step == 0:
+-                note.append("No remaining part has all its supports at target. A support probably drifted or was mis-planned; observe() and re-place it, or fix the plan.")
++                notes.append("no remaining part has its supports at target")
+             break
+-        ready_sorted = sorted(ready, key=lambda k: (fails.get(k, 0) >= 2, order.index(k)))
+-        k = ready_sorted[0]
+-        if step == 0:
+-            first_ready = ready_sorted
+-            if fails.get(k, 0) >= 2:
+-                note.append("part %d already failed %d times and every ready part has failed >=2 times. Re-check its target reading (z/support/overlap) or park parts near its pick/drop area." % (k, fails[k]))
+-        top = topmost_above(k)
+-        if top != k:
+-            act = relocate(top, "part %d (next to build) is buried under parked part %d" % (k, top))
+-        else:
++        ready.sort(key=lambda k: (eff_fail(k) >= 2, eff_fail(k) >= 4, order.index(k)))
++        act = None
++        for k in ready:
++            top = topmost_above(k)
++            if top != k:
++                act = relocate(top, "part %d is buried under part %d" % (k, top))
++                break
+             allhits = intersects_current(k, T[k])
+-            hits = [j for j in allhits if not at_target(j)]
+             placed_hits = [j for j in allhits if at_target(j)]
+             if placed_hits:
+-                note.append("WARNING: target of part %d overlaps already-placed part(s) %s - plan inconsistent; re-run castle_plan(merge=true) with corrected readings." % (k, placed_hits))
+-                break
+-            if hits:
+-                act = relocate(hits[0], "target area of part %d is occupied by part %d" % (k, hits[0]))
++                skipped.add(k)
++                notes.append("target of part %d overlaps placed part(s) %s (plan inconsistent) - skipped" % (k, placed_hits))
++                continue
++            if allhits:
++                act = relocate(allhits[0], "target of part %d is occupied by part %d" % (k, allhits[0]))
+             else:
+                 act = mv(k, T[k], "place part %d on %s" % (k, S.get(k)))
++            break
++        if act is None:
++            break
+         moves.append(act)
+-        if act.get("arguments") is None:
++        if act.get("x") is None:
+             break
+-        a = act["arguments"]
+-        pos[a["part"]] = [a["x"], a["y"], a["z"]]
+-        upright[a["part"]] = True
+-    rem_after = [k for k in order if not at_target(k)]
+-    out = {"status": status, "next_moves": moves,
+-           "remaining_after_these_moves": len(rem_after),
+-           "other_ready_parts_now": (first_ready or [])[1:8],
+-           "failures": {str(a): b for a, b in fails.items()}, "notes": note,
+-           "how_to_use": "Execute next_moves in order with move_part using the exact arguments. If a move is rejected or anything looks unexpected, stop and call castle_next again (pass failed_part if a move was rejected)."}
+-    if not moves and not rem_after:
+-        out["advice"] = "All planned parts are at their targets. observe() once, then submit()."
++        pos[act["part"]] = [act["x"], act["y"], act["z"]]
++        upright[act["part"]] = True
++    return {"moves": moves, "notes": notes, "done": done0, "order": order,
++            "remaining": [k for k in order if k not in done0]}
++# ---------------- end shared advisor ----------------
++
++
++def _readf(path):
++    try:
++        return {int(k): int(v) for k, v in json.load(open(path)).items()}
++    except Exception:
++        return {}
++
++
++def run(args):
++    args = args or {}
++    sizes, pos, upright, _ = load_world()
++    own = _readf(FAIL)
++    fp = args.get("failed_part")
++    if fp is not None:
++        try:
++            own[int(fp)] = own.get(int(fp), 0) + 1
++            json.dump({str(k): v for k, v in own.items()}, open(FAIL, "w"))
++        except Exception:
++            pass
++    orch = _readf(FAIL_ORCH)
++    fails = {k: max(own.get(k, 0), orch.get(k, 0)) for k in set(own) | set(orch)}
++    if not os.path.exists(PLAN):
++        return {"error": "no plan saved yet - call castle_plan first with your readings of every part"}
++    plan = json.load(open(PLAN))
++    try:
++        nmax = max(1, min(12, int(args.get("n_moves", 4))))
++    except Exception:
++        nmax = 4
++    r = advise(sizes, pos, upright, plan, fails, nmax)
++    out = {"at_target": "%d/%d" % (len(r["done"]), len(r["order"])),
++           "next_moves": [{"move_part": {k: m[k] for k in ("part", "x", "y", "z", "yaw_deg") if k in m}, "why": m["why"]} for m in r["moves"]],
++           "notes": r["notes"], "failures": {str(a): b for a, b in fails.items() if b}}
++    if not r["remaining"]:
++        out["advice"] = "All planned parts are at target -> submit()."
++    out["use"] = "One move_part per turn, exact arguments, in order."
+     return out
+diff --git a/evolved/tools/castle_plan.json b/evolved/tools/castle_plan.json
+index 51f5540..161c606 100644
+--- a/evolved/tools/castle_plan.json
++++ b/evolved/tools/castle_plan.json
+@@ -1 +1 @@
+-{"description": "Turn your rough image readings of the TARGET into an exact, physically consistent build plan. For each part give its center read from the drawings: x,y (top view) and z (front/side view) in meters; optionally give edge ranges instead/in addition (x_range=[xmin,xmax], y_range, z_range - averaged with size-consistent centers), and optionally 'on': [indices] listing the parts it rests on (use [] for the table). The tool snaps x,y to the 5 mm grid, recomputes every z exactly from the support stack (bottom = top of supports or table), checks 3D overlaps and tipping, computes a supports-first build order and saves the plan to /episode/castle_plan.json for castle_next. Use merge=true to correct only some parts of an existing plan. Fix every OVERLAP error and z-mismatch warning by re-reading the images before building.", "parameters": {"properties": {"grid_m": {"description": "xy snap grid, default 0.005", "type": "number"}, "merge": {"description": "true = update only the given parts of the saved plan", "type": "boolean"}, "parts": {"description": "One entry per part: {part:int, x:float, y:float, z:float, x_range?:[a,b], y_range?:[a,b], z_range?:[a,b], on?:[int]}", "items": {"properties": {"on": {"items": {"type": "integer"}, "type": "array"}, "part": {"type": "integer"}, "x": {"type": "number"}, "x_range": {"items": {"type": "number"}, "type": "array"}, "y": {"type": "number"}, "y_range": {"items": {"type": "number"}, "type": "array"}, "z": {"type": "number"}, "z_range": {"items": {"type": "number"}, "type": "array"}}, "required": ["part"], "type": "object"}, "type": "array"}}, "required": ["parts"], "type": "object"}}
+\ No newline at end of file
++{"description": "Turn your readings of the TARGET drawings into an exact, physically consistent build plan (saved for the build advisor). For every part give x (FRONT/TOP label position), y (SIDE/TOP label position) and z (FRONT/SIDE label height); optional edge ranges x_range/y_range/z_range=[min,max]; optional on=[indices it rests on] ([] = table). The tool aligns near-coincident edges/centers of different parts, snaps x,y to the 5 mm grid, recomputes every z exactly from its support stack, auto-repairs small overlaps, checks tipping and computes a supports-first build order. Call ONCE with ALL parts; merge=true updates only the listed parts.", "parameters": {"properties": {"grid_m": {"description": "xy snap grid, default 0.005", "type": "number"}, "merge": {"description": "true = update only the given parts of the saved plan", "type": "boolean"}, "parts": {"description": "[{part:int, x:float, y:float, z:float, x_range?:[a,b], y_range?:[a,b], z_range?:[a,b], on?:[int]}, ...]", "items": {"type": "object"}, "type": "array"}}, "required": ["parts"], "type": "object"}}
+\ No newline at end of file
+diff --git a/evolved/tools/castle_plan.py b/evolved/tools/castle_plan.py
+index 5eff1cf..e32f813 100644
+--- a/evolved/tools/castle_plan.py
++++ b/evolved/tools/castle_plan.py
+@@ -1,8 +1,7 @@
+-import json, os, math
++import json, os
+ 
+ EP = "/episode"
+ PLAN = os.path.join(EP, "castle_plan.json")
+-EPS = 1e-6
+ 
+ 
+ def _load(name):
+@@ -15,14 +14,6 @@ def _sizes():
+     return {int(p["index"]): [float(v) for v in p["size_m"]] for p in t["parts"]}
+ 
+ 
+-def _state():
+-    try:
+-        s = _load("state.json")
+-        return {int(p["index"]): [float(v) for v in p["position"]] for p in s["parts"]}
+-    except Exception:
+-        return {}
+-
+-
+ def _r(v, g):
+     return round(round(v / g) * g, 4)
+ 
+@@ -37,81 +28,146 @@ def _box(c, s):
+ 
+ def _num(v):
+     try:
+-        return float(v)
++        if isinstance(v, str):
++            v = v.strip().rstrip("m")
++        f = float(v)
++        if f != f:
++            return None
++        return f
+     except Exception:
+         return None
+ 
+ 
++def _pair(v):
++    if isinstance(v, str):
++        try:
++            v = json.loads(v)
++        except Exception:
++            v = [t for t in v.replace("[", " ").replace("]", " ").replace(",", " ").split() if t]
++    if isinstance(v, (list, tuple)) and len(v) == 2:
++        a, b = _num(v[0]), _num(v[1])
++        if a is not None and b is not None:
++            return min(a, b), max(a, b)
++    return None
++
++
+ def _center_from(entry, key, rng_key, size):
+-    """combine center reading and/or edge range reading."""
+     vals = []
++    rg = _pair(entry.get(rng_key))
++    if rg is not None:
++        lo, hi = rg
++        vals.append(lo + size / 2)
++        vals.append(hi - size / 2)
+     c = _num(entry.get(key))
+     if c is not None:
+         vals.append(c)
+-    rg = entry.get(rng_key)
+-    if isinstance(rg, (list, tuple)) and len(rg) == 2:
+-        a, b = _num(rg[0]), _num(rg[1])
+-        if a is not None and b is not None:
+-            lo, hi = min(a, b), max(a, b)
+-            vals.append(lo + size / 2)
+-            vals.append(hi - size / 2)
+     if not vals:
+         return None
+     return sum(vals) / len(vals)
+ 
+ 
+-def run(args):
+-    sizes = _sizes()
+-    grid = float(args.get("grid_m", 0.005) or 0.005)
+-    entries = args.get("parts") or []
+-    merge = bool(args.get("merge", False))
+-    old = {}
+-    if merge and os.path.exists(PLAN):
++def _parse_parts(p):
++    if isinstance(p, str):
+         try:
+-            for e in json.load(open(PLAN)).get("raw", []):
+-                old[int(e["part"])] = e
++            p = json.loads(p)
+         except Exception:
+-            old = {}
+-    for e in entries:
++            return []
++    if isinstance(p, dict):
++        out = []
++        for k, v in p.items():
++            if isinstance(v, dict):
++                v = dict(v)
++                v.setdefault("part", k)
++                out.append(v)
++            elif isinstance(v, (list, tuple)) and len(v) >= 2:
++                out.append({"part": k, "x": v[0], "y": v[1], "z": v[2] if len(v) > 2 else None})
++        return out
++    out = []
++    if isinstance(p, list):
++        for e in p:
++            if isinstance(e, str):
++                try:
++                    e = json.loads(e)
++                except Exception:
++                    continue
++            if isinstance(e, (list, tuple)) and len(e) >= 3:
++                e = {"part": e[0], "x": e[1], "y": e[2], "z": e[3] if len(e) > 3 else None}
++            if isinstance(e, dict):
++                e = dict(e)
++                for alt in ("index", "id", "idx", "p"):
++                    if "part" not in e and alt in e:
++                        e["part"] = e[alt]
++                c = e.get("center") or e.get("pos") or e.get("position")
++                if isinstance(c, (list, tuple)) and len(c) >= 2:
++                    e.setdefault("x", c[0]); e.setdefault("y", c[1])
++                    if len(c) > 2:
++                        e.setdefault("z", c[2])
++                out.append(e)
++    return out
++
++
++def _parse_on(v):
++    if v is None:
++        return None
++    if isinstance(v, str):
++        if v.strip().lower() in ("table", "ground", "floor", ""):
++            return []
+         try:
+-            old[int(e["part"])] = e
++            v = json.loads(v)
++        except Exception:
++            v = [t for t in v.replace("[", " ").replace("]", " ").replace(",", " ").split()]
++    if not isinstance(v, (list, tuple)):
++        v = [v]
++    out = []
++    for o in v:
++        try:
++            out.append(int(o))
+         except Exception:
+             pass
+-    raw = [old[k] for k in sorted(old)]
+-    errors, warnings = [], []
+-    items = {}
+-    for e in raw:
+-        i = int(e["part"])
+-        if i not in sizes:
+-            errors.append("unknown part %s" % i)
+-            continue
+-        s = sizes[i]
+-        x = _center_from(e, "x", "x_range", s[0])
+-        y = _center_from(e, "y", "y_range", s[1])
+-        z = _center_from(e, "z", "z_range", s[2])
+-        if x is None or y is None:
+-            errors.append("part %d: need x and y (or x_range/y_range)" % i)
++    return out
++
++
++def _align(items, axis, tol):
++    """cluster near-coincident edges/centers of different parts along one axis and pull them together"""
++    feats = []
++    for i, it in items.items():
++        s = it["size"][axis]
++        c = it["c"][axis]
++        for off in (-s / 2, 0.0, s / 2):
++            feats.append((c + off, i, off))
++    feats.sort()
++    groups, cur = [], []
++    for f in feats:
++        if cur and (f[0] - cur[-1][0] > tol or f[0] - cur[0][0] > 2 * tol):
++            groups.append(cur); cur = []
++        cur.append(f)
++    if cur:
++        groups.append(cur)
++    est = {i: [(items[i]["c"][axis], 1.0)] for i in items}
++    for g in groups:
++        parts = set(f[1] for f in g)
++        if len(parts) < 2:
+             continue
+-        on = e.get("on")
+-        if on is not None and not isinstance(on, list):
+-            on = [on]
+-        items[i] = {"part": i, "size": s, "x": _r(x, grid), "y": _r(y, grid),
+-                    "rough_z": z, "on": [int(v) for v in on] if on is not None else None,
+-                    "raw_xy": [round(x, 4), round(y, 4)]}
+-    missing = [i for i in sizes if i not in items]
+-
+-    # order for support resolution: explicit 'on' dependencies + rough bottom height
++        m = sum(f[0] for f in g) / len(g)
++        for f in g:
++            est[f[1]].append((m - f[2], 0.7))
++    for i in items:
++        w = sum(e[1] for e in est[i])
++        items[i]["c"][axis] = sum(e[0] * e[1] for e in est[i]) / w
++
++
++SMALL = 0.0055  # xy overlaps up to this are treated as reading noise (nudged), larger ones mean "stacked"
++
++
++def _resolve_z(items):
+     def rough_bottom(it):
+         if it["rough_z"] is not None:
+             return it["rough_z"] - it["size"][2] / 2
+-        return 0.0 if it["on"] in (None, []) else 1.0
++        return 0.0 if not it["on"] else 1.0
+ 
+-    remaining = sorted(items.values(), key=lambda it: (rough_bottom(it), it["part"]))
+-    done = []
++    remaining = sorted(items.values(), key=lambda it: (round(rough_bottom(it), 4), it["part"]))
+     resolved = {}
+-    guard = 0
+-    while remaining and guard < 10000:
+-        guard += 1
++    while remaining:
+         pick = None
+         for it in remaining:
+             if it["on"]:
+@@ -123,7 +179,6 @@ def run(args):
+                 break
+         if pick is None:
+             pick = remaining[0]
+-            warnings.append("part %d: 'on' dependency cycle/missing; resolved anyway" % pick["part"])
+         remaining.remove(pick)
+         s = pick["size"]
+         x0, x1 = pick["x"] - s[0] / 2, pick["x"] + s[0] / 2
+@@ -134,44 +189,106 @@ def run(args):
+             ox = _ov(x0, x1, q["x"] - qs[0] / 2, q["x"] + qs[0] / 2)
+             oy = _ov(y0, y1, q["y"] - qs[1] / 2, q["y"] + qs[1] / 2)
+             if ox > 1e-4 and oy > 1e-4:
+-                cands.append((q["z"] + qs[2] / 2, j, ox * oy))
+-        if pick["on"] is not None:
++                cands.append((round(q["z"] + qs[2] / 2, 4), j, min(ox, oy)))
++        rb = pick["rough_z"] - s[2] / 2 if pick["rough_z"] is not None else None
++        # candidates that are plausibly below this part
++        if rb is None:
++            usable = cands
++        else:
++            usable = [c for c in cands if c[0] <= rb + 0.009 or c[2] > SMALL]
++        if pick["on"]:
+             explicit = [c for c in cands if c[1] in pick["on"]]
+-            for o in pick["on"]:
+-                if o in items and o not in [c[1] for c in cands]:
+-                    warnings.append("part %d: declared on %d but footprints do not overlap in xy - check x/y readings" % (pick["part"], o))
+-            bottom = max([c[0] for c in explicit], default=0.0)
++            big = [c for c in usable if c[2] > SMALL]
++            bottom = max([c[0] for c in explicit + big], default=None)
++            if bottom is None:
++                bottom = max([c[0] for c in usable], default=0.0)
+         else:
+-            if pick["rough_z"] is not None:
+-                rb = pick["rough_z"] - s[2] / 2
+-                ok = [c for c in cands if c[0] <= rb + 0.009]
+-                bottom = max([c[0] for c in ok], default=0.0)
+-                above = [c for c in cands if c[0] > rb + 0.009]
+-                if above:
+-                    warnings.append("part %d: footprint overlaps part(s) %s whose top is above this part's read bottom (%.3f); treated as not-below. If wrong, fix x/y or use 'on'." % (pick["part"], [c[1] for c in above], rb))
+-            else:
+-                bottom = max([c[0] for c in cands], default=0.0)
++            bottom = max([c[0] for c in usable], default=0.0)
+         bottom = round(bottom, 4)
+         sup = sorted({c[1] for c in cands if abs(c[0] - bottom) < 1e-4}) if bottom > 0 else []
+         pick["z"] = round(bottom + s[2] / 2, 4)
+         pick["supports"] = sup if bottom > 0 else ["table"]
+-        if pick["rough_z"] is not None and abs(pick["rough_z"] - pick["z"]) > 0.006:
+-            warnings.append("part %d: read z=%.3f but support stack gives z=%.4f (supports %s). Re-check the front/side view or the x/y of its supports." % (pick["part"], pick["rough_z"], pick["z"], pick["supports"]))
+-        # support coverage (center of mass inside contact bbox)
+-        if bottom > 0:
+-            cx0 = cy0 = 1e9
+-            cx1 = cy1 = -1e9
+-            for j in sup:
+-                q = resolved[j]
+-                qs = q["size"]
+-                cx0 = min(cx0, max(x0, q["x"] - qs[0] / 2)); cx1 = max(cx1, min(x1, q["x"] + qs[0] / 2))
+-                cy0 = min(cy0, max(y0, q["y"] - qs[1] / 2)); cy1 = max(cy1, min(y1, q["y"] + qs[1] / 2))
+-            if not (cx0 - 1e-4 <= pick["x"] <= cx1 + 1e-4 and cy0 - 1e-4 <= pick["y"] <= cy1 + 1e-4):
+-                warnings.append("part %d: center (%.3f,%.3f) is outside its support contact area x[%.3f,%.3f] y[%.3f,%.3f] -> would tip; a support is probably missing or misread" % (pick["part"], pick["x"], pick["y"], cx0, cx1, cy0, cy1))
+         resolved[pick["part"]] = pick
+-        done.append(pick["part"])
++    return resolved
++
++
++def run(args):
++    args = args or {}
++    sizes = _sizes()
++    grid = _num(args.get("grid_m")) or 0.005
++    entries = _parse_parts(args.get("parts"))
++    merge = args.get("merge", False)
++    merge = merge is True or str(merge).lower() == "true"
++    old = {}
++    if merge and os.path.exists(PLAN):
++        try:
++            for e in json.load(open(PLAN)).get("raw", []):
++                old[int(e["part"])] = e
++        except Exception:
++            old = {}
++    for e in entries:
++        try:
++            old[int(e["part"])] = e
++        except Exception:
++            pass
++    raw = [old[k] for k in sorted(old)]
++    errors, warnings, fixes = [], [], []
++    items = {}
++    for e in raw:
++        i = int(e["part"])
++        if i not in sizes:
++            errors.append("unknown part %s" % i)
++            continue
++        s = sizes[i]
++        x = _center_from(e, "x", "x_range", s[0])
++        y = _center_from(e, "y", "y_range", s[1])
++        z = _center_from(e, "z", "z_range", s[2])
++        if x is None or y is None:
++            errors.append("part %d: need x and y" % i)
++            continue
++        items[i] = {"part": i, "size": s, "c": [x, y], "rough_z": z, "on": _parse_on(e.get("on"))}
++    missing = [i for i in sorted(sizes) if i not in items]
++
++    if args.get("align", True) is not False and len(items) > 1:
++        for ax in (0, 1):
++            _align(items, ax, 0.0045)
++    for it in items.values():
++        it["x"] = _r(it["c"][0], grid)
++        it["y"] = _r(it["c"][1], grid)
++
++    resolved = _resolve_z(items)
++    for _ in range(4):
++        bad = []
++        keys = sorted(resolved)
++        for a in range(len(keys)):
++            for b in range(a + 1, len(keys)):
++                p, q = resolved[keys[a]], resolved[keys[b]]
++                pl, ph = _box([p["x"], p["y"], p["z"]], p["size"])
++                ql, qh = _box([q["x"], q["y"], q["z"]], q["size"])
++                o = [_ov(pl[k], ph[k], ql[k], qh[k]) for k in range(3)]
++                if min(o) > 0.0005:
++                    bad.append((keys[a], keys[b], o))
++        if not bad:
++            break
++        changed = False
++        for a, b, o in bad:
++            p, q = resolved[a], resolved[b]
++            mv = q if (q["z"], b) >= (p["z"], a) else p
++            other = p if mv is q else q
++            ax = 0 if o[0] <= o[1] else 1
++            if o[ax] > 0.0125:
++                continue
++            key = "x" if ax == 0 else "y"
++            d = o[ax] if mv[key] >= other[key] else -o[ax]
++            mv[key] = _r(mv[key] + d, grid)
++            fixes.append("part %d shifted %s by %+.3f (overlap with %d)" % (mv["part"], key, d, other["part"]))
++            changed = True
++        if not changed:
++            break
++        for it in resolved.values():
++            items[it["part"]].update({"x": it["x"], "y": it["y"]})
++        resolved = _resolve_z(items)
+ 
+-    # pairwise 3D overlaps
+     keys = sorted(resolved)
+     for a in range(len(keys)):
+         for b in range(a + 1, len(keys)):
+@@ -180,12 +297,23 @@ def run(args):
+             ql, qh = _box([q["x"], q["y"], q["z"]], q["size"])
+             o = [_ov(pl[k], ph[k], ql[k], qh[k]) for k in range(3)]
+             if min(o) > 0.0005:
+-                errors.append("OVERLAP parts %d and %d by (%.3f,%.3f,%.3f) m - fix x/y readings" % (keys[a], keys[b], o[0], o[1], o[2]))
++                errors.append("OVERLAP %d/%d by (%.3f,%.3f,%.3f)" % (keys[a], keys[b], o[0], o[1], o[2]))
++    for k in keys:
++        it = resolved[k]
++        if it["rough_z"] is not None and abs(it["rough_z"] - it["z"]) > 0.008:
++            warnings.append("part %d: read z=%.3f, support stack gives %.3f on %s" % (k, it["rough_z"], it["z"], it["supports"]))
++        if it["supports"] != ["table"]:
++            s = it["size"]
++            cx0 = cy0 = 1e9; cx1 = cy1 = -1e9
++            for j in it["supports"]:
++                q = resolved[j]; qs = q["size"]
++                cx0 = min(cx0, max(it["x"] - s[0] / 2, q["x"] - qs[0] / 2)); cx1 = max(cx1, min(it["x"] + s[0] / 2, q["x"] + qs[0] / 2))
++                cy0 = min(cy0, max(it["y"] - s[1] / 2, q["y"] - qs[1] / 2)); cy1 = max(cy1, min(it["y"] + s[1] / 2, q["y"] + qs[1] / 2))
++            if not (cx0 - 1e-4 <= it["x"] <= cx1 + 1e-4 and cy0 - 1e-4 <= it["y"] <= cy1 + 1e-4):
++                warnings.append("part %d would TIP: center outside support area of %s" % (k, it["supports"]))
+ 
+-    # build order: supports first, then lower z
+-    order = []
+-    placed = set()
+-    pend = sorted(resolved.values(), key=lambda it: (it["z"] - it["size"][2] / 2, it["part"]))
++    order, placed = [], set()
++    pend = sorted(resolved.values(), key=lambda it: (round(it["z"] - it["size"][2] / 2, 4), it["part"]))
+     while pend:
+         for it in pend:
+             if all(s == "table" or s in placed for s in it["supports"]):
+@@ -194,35 +322,21 @@ def run(args):
+             order += [it["part"] for it in pend]; break
+ 
+     targets = {str(k): [resolved[k]["x"], resolved[k]["y"], resolved[k]["z"]] for k in keys}
+-    plan = {"raw": raw, "targets": targets,
+-            "supports": {str(k): resolved[k]["supports"] for k in keys},
+-            "order": order}
++    plan = {"raw": raw, "targets": targets, "supports": {str(k): resolved[k]["supports"] for k in keys}, "order": order}
+     try:
+         with open(PLAN, "w") as f:
+             json.dump(plan, f)
+     except Exception as ex:
+-        warnings.append("could not save plan: %s" % ex)
+-
+-    # parked-state info
+-    st = _state()
+-    blockers = []
+-    for k in keys:
+-        t = resolved[k]
+-        tl, th = _box([t["x"], t["y"], t["z"]], t["size"])
+-        for j, pos in st.items():
+-            if j == k or j not in sizes:
+-                continue
+-            if str(j) in targets and all(abs(pos[a] - targets[str(j)][a]) < 0.004 for a in range(3)):
+-                continue
+-            ql, qh = _box(pos, sizes[j])
+-            o = [_ov(tl[a], th[a], ql[a], qh[a]) for a in range(3)]
+-            if min(o[:2]) > -0.01 and o[2] > -0.005:
+-                blockers.append({"target_of": k, "currently_blocked_by": j})
+-    lines = []
+-    for k in order:
+-        t = resolved[k]
+-        lines.append({"part": k, "target": [t["x"], t["y"], t["z"]], "supports": t["supports"]})
+-    return {"ok": not errors, "errors": errors, "warnings": warnings,
+-            "missing_parts": missing, "build_order": order, "placements": lines,
+-            "parked_parts_in_the_way": blockers[:40],
+-            "note": "Plan saved. Call castle_next before each move_part; it handles unstacking parked parts and clearing target areas."}
++        errors.append("could not save plan: %s" % ex)
++    out = {"ok": not errors, "saved": True, "n_planned": len(keys), "missing_parts": missing,
++           "errors": errors[:15], "warnings": warnings[:12], "auto_fixes": fixes[:12],
++           "plan": " ".join("%d:(%.3f,%.3f,%.3f)on%s" % (k, resolved[k]["x"], resolved[k]["y"], resolved[k]["z"],
++                                                          "T" if resolved[k]["supports"] == ["table"] else ",".join(str(s) for s in resolved[k]["supports"]))
++                            for k in order)}
++    if missing:
++        out["note"] = "Missing parts are not built. Add them with castle_plan(parts=[...], merge=true)."
++    elif errors:
++        out["note"] = "Plan saved anyway; fix only the OVERLAP parts with merge=true (one retry max), then build."
++    else:
++        out["note"] = "Plan saved. Now build: the orchestrator gives you the next exact move_part each turn."
++    return out

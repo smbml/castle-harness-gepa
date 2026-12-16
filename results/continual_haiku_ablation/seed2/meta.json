@@ -1,0 +1,38 @@
+{
+  "order_seed": 2,
+  "target_order": [
+    "U0002",
+    "U0012",
+    "U0007",
+    "U0011",
+    "U0024",
+    "U0149",
+    "U0052",
+    "U0080",
+    "U0008"
+  ],
+  "arms": [
+    "continual_vlm",
+    "continual_png",
+    "gepa_nopng_continual",
+    "gepa_tools_continual"
+  ],
+  "device": "cuda:3",
+  "backend": "claude-sdk",
+  "actor_model": "claude-haiku-4-5",
+  "reflect_model": "claude-haiku-4-5",
+  "effort": "low",
+  "budgets": {
+    "max_turns": 120,
+    "max_total_tokens": 2000000,
+    "max_sim_steps": 1000000,
+    "max_wall_s": 5400.0
+  },
+  "heldout_tasks": [
+    "U0297",
+    "U0337",
+    "U0236",
+    "U0078",
+    "U0161"
+  ]
+}

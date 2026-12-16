@@ -1,0 +1,413 @@
+diff --git a/evolved/actor/orchestration.py b/evolved/actor/orchestration.py
+index 985d541..8460b94 100644
+--- a/evolved/actor/orchestration.py
++++ b/evolved/actor/orchestration.py
+@@ -4,6 +4,10 @@ turn flow: castle_plan (perception) -> repeated move_part (bottom-up, clearing p
+ stacks / obstacles first, verifying each placement from the latest state) -> submit.
+ State is taken from the freshest source: observe/move results in last_results, else
+ /episode/state.json; if neither is known to be fresh after a move, call observe().
++
++Staging (moving a blocking part out of the way) is risky, so it is deferred whenever
++another part can be placed directly without covering a lower pending target, and
++staging spots are restricted to the area where parts were originally parked.
+ """
+ import json, os, math
+ 
+@@ -48,7 +52,6 @@ def _find_parts(obj, depth=0):
+             try:
+                 return _find_parts(json.loads(s), depth + 1)
+             except Exception:
+-                # try to locate a JSON object inside the string
+                 i = s.find('{')
+                 j = s.rfind('}')
+                 if 0 <= i < j:
+@@ -107,7 +110,8 @@ def _run(args):
+     last = args.get('last_results') or []
+     st = _load(ST, None) or {'phase': 'init', 'fails': {}, 'moves': 0, 'pending': None,
+                              'obs_after_move': 0, 'stale_mode': False, 'last_sim': None, 'done': False}
+-    _log('turn %s last=%s' % (turn, _text(last)[:600]))
++    ltxt = _text(last)
++    _log('turn %s last=%s' % (turn, ltxt[:600]))
+     if st.get('done'):
+         return None
+     plan = _load(PLAN)
+@@ -123,24 +127,33 @@ def _run(args):
+     order = plan['build_order']; yaw = plan.get('yaw') or [0.0] * len(T)
+     N = len(T)
+ 
++    # ---- the simulator refuses everything once the scene is unsafe: stop wasting time
++    if st.get('pending') is not None:
++        if 'recovery_state_not_safe' in ltxt:
++            st['unsafe_streak'] = st.get('unsafe_streak', 0) + 1
++        else:
++            st['unsafe_streak'] = 0
++    if st.get('unsafe_streak', 0) >= 4:
++        st['done'] = True; _save(ST, st)
++        return {'tool': 'submit', 'arguments': {}}
++
+     # ---- current state
+     cur = _find_parts(last)
+-    src = 'last'
+     sj = _load(os.path.join(EP, 'state.json'), {}) or {}
+     sim = sj.get('sim_steps')
+     if cur is None:
+         if st.get('pending') and st.get('pending_sim') is not None and sim == st.get('pending_sim') and not st.get('observed_once_for_pending'):
+-            # state.json not refreshed since the move -> ask for observe
+             st['observed_once_for_pending'] = True
+             _save(ST, st)
+             return {'tool': 'observe', 'arguments': {}}
+         cur = _find_parts(sj)
+-        src = 'state.json'
+     if cur is None:
+         _log('no state available')
+         return None
+     if len(cur) < N:
+         return None
++    if not st.get('init'):
++        st['init'] = {str(k): list(v) for k, v in cur.items()}
+ 
+     def ok(i):
+         p = cur[i]; t = T[i]
+@@ -199,34 +212,49 @@ def _run(args):
+                 res.append(j)
+         return res
+ 
++    tb = [min(T[i][0] - sizes[i][0] / 2 for i in range(N)), max(T[i][0] + sizes[i][0] / 2 for i in range(N)),
++          min(T[i][1] - sizes[i][1] / 2 for i in range(N)), max(T[i][1] + sizes[i][1] / 2 for i in range(N))]
++
+     def staging_spot(j):
+         sj_ = sizes[j]
+-        best = None
+         cx, cy = cur[j][0], cur[j][1]
+-        xs = [0.20 + 0.01 * k for k in range(56)]
+-        ys = [-0.26 + 0.01 * k for k in range(53)]
+-        tb = [min(T[i][0] - sizes[i][0] / 2 for i in range(N)), max(T[i][0] + sizes[i][0] / 2 for i in range(N)),
+-              min(T[i][1] - sizes[i][1] / 2 for i in range(N)), max(T[i][1] + sizes[i][1] / 2 for i in range(N))]
++        ini = [v for v in (st.get('init') or {}).values()]
++        if ini:
++            pb = [min(v[0] for v in ini), max(v[0] for v in ini), min(v[1] for v in ini), max(v[1] for v in ini)]
++        else:
++            pb = None
+         mT = 0.05
+-        for x in xs:
+-            for y in ys:
+-                if (x + sj_[0] / 2 > tb[0] - mT and x - sj_[0] / 2 < tb[1] + mT and
+-                        y + sj_[1] / 2 > tb[2] - mT and y - sj_[1] / 2 < tb[3] + mT):
+-                    continue
+-                p = [x, y, sj_[2] / 2]
+-                bad = False
+-                for k in range(N):
+-                    if k == j:
++
++        def search(restrict):
++            best = None
++            xs = [0.20 + 0.01 * k for k in range(56)]
++            ys = [-0.26 + 0.01 * k for k in range(53)]
++            if restrict:
++                xs = [x for x in xs if pb[0] - 1e-9 <= x <= pb[1] + 1e-9]
++                ys = [y for y in ys if pb[2] - 1e-9 <= y <= pb[3] + 1e-9]
++            for x in xs:
++                for y in ys:
++                    if (x + sj_[0] / 2 > tb[0] - mT and x - sj_[0] / 2 < tb[1] + mT and
++                            y + sj_[1] / 2 > tb[2] - mT and y - sj_[1] / 2 < tb[3] + mT):
+                         continue
+-                    if _oxy([sj_[0] + 0.05, sj_[1] + 0.05, 0], p, sizes[k], cur[k]):
+-                        bad = True
+-                        break
+-                if bad:
+-                    continue
+-                d = math.hypot(x - cx, y - cy)
+-                if best is None or d < best[0]:
+-                    best = (d, p)
+-        return best[1] if best else None
++                    p = [x, y, sj_[2] / 2]
++                    bad = False
++                    for k in range(N):
++                        if k == j:
++                            continue
++                        if _oxy([sj_[0] + 0.05, sj_[1] + 0.05, 0], p, sizes[k], cur[k]):
++                            bad = True
++                            break
++                    if bad:
++                        continue
++                    d = math.hypot(x - cx, y - cy)
++                    if best is None or d < best[0]:
++                        best = (d, p)
++            return best[1] if best else None
++        p = search(True) if pb else None
++        if p is None:
++            p = search(False)
++        return p
+ 
+     def issue_target(i):
+         st['pending'] = {'part': i, 'kind': 'target', 'xyz': T[i]}
+@@ -250,9 +278,9 @@ def _run(args):
+     def target_free(i):
+         return not target_obstacles(i)
+ 
+-    def clear_for(i, depth=0):
+-        """returns an action that makes progress toward placing i, or None if i can be placed now"""
+-        # parts resting on i
++    def clear_for(i, allow_stage=True):
++        """returns an action that makes progress toward placing i, None if i can be placed
++        now, or a string describing why not ('need_stage' when only staging would help)"""
+         above = [j for j in on_top_of(i)]
+         if above:
+             j = topmost_above(i)
+@@ -262,6 +290,8 @@ def _run(args):
+                 if ready(j) and target_free(j) and st['fails'].get(str(j), 0) < 2 and not oks[j]:
+                     return issue_target(j)
+                 if st['fails'].get('s' + str(j), 0) < 3:
++                    if not allow_stage:
++                        return 'need_stage'
+                     a = issue_stage(j)
+                     if a:
+                         return a
+@@ -272,24 +302,49 @@ def _run(args):
+             if oks[k]:
+                 continue
+             if st['fails'].get('s' + str(k), 0) < 3:
++                if not allow_stage:
++                    return 'need_stage'
+                 a = issue_stage(k)
+                 if a:
+                     return a
+             return 'stuck'
+         return None
+ 
++    def covers_pending_lower(i, pending):
++        """would placing i (now) sit over the target of a pending lower part?"""
++        bi = T[i][2] - sizes[i][2] / 2
++        for k in pending:
++            if k == i:
++                continue
++            bk = T[k][2] - sizes[k][2] / 2
++            if bk < bi + 1e-4 and _oxy([sizes[i][0] + 0.04, sizes[i][1] + 0.04, 0], T[i], sizes[k], T[k]):
++                return True
++        return False
++
+     for max_f in (1, 2, 3):
++        deferred = []
+         for i in order:
+             if oks[i] or not ready(i):
+                 continue
+             if st['fails'].get(str(i), 0) >= max_f:
+                 continue
+-            a = clear_for(i)
++            if deferred:
++                # only skip ahead with a move that cannot block a deferred / lower target
++                if covers_pending_lower(i, [k for k in range(N) if not oks[k]]):
++                    continue
++            a = clear_for(i, allow_stage=False)
++            if a is None:
++                return issue_target(i)
++            if isinstance(a, dict):
++                return a
++            if a == 'need_stage':
++                deferred.append(i)
++        for i in deferred:
++            a = clear_for(i, allow_stage=True)
+             if a is None:
+                 return issue_target(i)
+             if isinstance(a, dict):
+                 return a
+-    # nothing left to try
+     st['done'] = True
+     _save(ST, st)
+     return {'tool': 'submit', 'arguments': {}}
+diff --git a/evolved/tools/castle_plan.py b/evolved/tools/castle_plan.py
+index 54c9261..cd06a90 100644
+--- a/evolved/tools/castle_plan.py
++++ b/evolved/tools/castle_plan.py
+@@ -4,7 +4,10 @@ Pipeline: OCR axis tick labels -> pixel/world calibration per view; read the whi
+ part-index label boxes (drawn at each part's projected centre, in index order) ->
+ coordinates; render-and-compare search (part colour = PALETTE[idx % 7], painter's
+ order) with overlap/support penalties for coordinates hidden in all views; snap to a
+-5 mm grid; settle z so every part rests on the table or on its supports.
++5 mm grid; stability repair (hidden parts moved into support slots under parts whose
++centre would otherwise be cantilevered); tie-break image-undetermined hidden
++coordinates toward centre lines shared by other parts; settle z so every part rests
++on the table or on its supports.
+ Writes /episode/castle_plan.json.
+ """
+ import json, time, os
+@@ -290,6 +293,144 @@ def settle(sizes, P, tol=0.0045):
+     return [[P[i][0], P[i][1], Z[i]] for i in range(N)], [sup[i] for i in range(N)]
+ 
+ 
++def unstable_parts(sizes, Q, sup):
++    """parts whose centre lies outside the bbox of their contact patches (or floating)"""
++    bad = []
++    for i in range(len(Q)):
++        if not sup[i]:
++            if Q[i][2] - sizes[i][2] / 2 > 1e-3:
++                bad.append(i)
++            continue
++        lo = [1e9, 1e9]; hi = [-1e9, -1e9]
++        for j in sup[i]:
++            for a in range(2):
++                l = max(Q[i][a] - sizes[i][a] / 2, Q[j][a] - sizes[j][a] / 2)
++                h = min(Q[i][a] + sizes[i][a] / 2, Q[j][a] + sizes[j][a] / 2)
++                lo[a] = min(lo[a], l); hi[a] = max(hi[a], h)
++        if any(Q[i][a] < lo[a] - 1e-4 or Q[i][a] > hi[a] + 1e-4 for a in range(2)):
++            bad.append(i)
++    return bad
++
++
++def _mismatch(S, sizes, Pp):
++    Q, _ = settle(sizes, Pp)
++    act = list(range(len(Pp)))
++    m = 0
++    for vn in VIEWS:
++        a, b = S.score(vn, Q, act)
++        m += b - a
++    return m
++
++
++def _phys(sizes, Pp):
++    N = len(Pp)
++    Q, sp = settle(sizes, Pp)
++    ov = sum(1 for i in range(N) for j in range(i + 1, N) if overlap3(sizes, Q, i, j))
++    return Q, sp, ov, len(unstable_parts(sizes, Q, sp))
++
++
++def stability_repair(S, sizes, P, unknown, deadline):
++    """Move parts with unobserved coordinates into support slots under unstable parts
++    (optionally with a same-size hidden part filling the vacated place). Accept only if
++    image mismatch does not grow, no 3D overlap appears and fewer parts are unstable."""
++    N = len(P)
++    unk = {}
++    for (i, a) in unknown:
++        unk.setdefault(i, set()).add(a)
++    for _ in range(6):
++        if time.time() > deadline:
++            break
++        Q, sup0, ov0, un0 = _phys(sizes, P)
++        bad = unstable_parts(sizes, Q, sup0)
++        if not bad:
++            break
++        m0 = _mismatch(S, sizes, P)
++        best = None
++        for u in bad:
++            bu = Q[u][2] - sizes[u][2] / 2
++            for k in sorted(unk):
++                if k == u or time.time() > deadline:
++                    continue
++                ax = unk[k]
++                if 0 not in ax and 1 not in ax:
++                    continue
++                zk = snap(bu - sizes[k][2] / 2)
++                if zk < sizes[k][2] / 2 - 1e-6:
++                    continue
++                if 2 not in ax and abs(zk - P[k][2]) > 1e-6:
++                    continue
++                xs = [P[k][0]] if 0 not in ax else [snap(v) for v in np.arange(
++                    Q[u][0] - (sizes[u][0] + sizes[k][0]) / 2 + G, Q[u][0] + (sizes[u][0] + sizes[k][0]) / 2 - G + 1e-9, G)]
++                ys = [P[k][1]] if 1 not in ax else [snap(v) for v in np.arange(
++                    Q[u][1] - (sizes[u][1] + sizes[k][1]) / 2 + G, Q[u][1] + (sizes[u][1] + sizes[k][1]) / 2 - G + 1e-9, G)]
++                fillers = [None] + [f for f in range(N) if f != k and f != u and sizes[f] == sizes[k] and
++                                    all(a in unk.get(f, ()) or abs(P[f][a] - P[k][a]) < 1e-6 for a in range(3))]
++                for x in xs:
++                    for y in ys:
++                        for f in fillers:
++                            Pp = [list(p) for p in P]
++                            Pp[k] = [x, y, zk]
++                            if f is not None:
++                                Pp[f] = list(P[k])
++                            _, _, ov, un = _phys(sizes, Pp)
++                            if ov > ov0 or un >= un0:
++                                continue
++                            if best is not None and (un, ov) > best[0][:2]:
++                                continue
++                            m = _mismatch(S, sizes, Pp)
++                            if m > m0:
++                                continue
++                            key = (un, ov, m)
++                            if best is None or key < best[0]:
++                                best = (key, Pp)
++        if best is None:
++            break
++        P = best[1]
++    return P
++
++
++def center_ties(S, sizes, P, unknown, deadline):
++    """For hidden horizontal coordinates whose value is not determined by the images
++    (several values give identical mismatch/overlap/stability), prefer the value that
++    is shared by the most observed coordinates of other parts (structures are built on
++    common centre lines). Unchanged unless at least two parts agree."""
++    unk = set((i, a) for (i, a) in unknown)
++    base_m = _mismatch(S, sizes, P)
++    _, _, base_ov, base_un = _phys(sizes, P)
++    base = (base_m, base_ov, base_un)
++    changed = []
++    for (i, a) in unknown:
++        if a == 2 or time.time() > deadline:
++            continue
++        known = [P[j][a] for j in range(len(P)) if j != i and (j, a) not in unk]
++
++        def cnt(v):
++            return sum(1 for k in known if abs(k - v) < 1e-6)
++
++        def evv(v):
++            Pp = [list(p) for p in P]
++            Pp[i][a] = v
++            _, _, ov, un = _phys(sizes, Pp)
++            if (ov, un) != (base_ov, base_un):
++                return None
++            return (_mismatch(S, sizes, Pp), ov, un)
++        cur = P[i][a]
++        tied = [cur]
++        for step in (G, -G):
++            v = cur
++            for _ in range(8):
++                v = snap(v + step)
++                if time.time() > deadline or evv(v) != base:
++                    break
++                tied.append(v)
++        if len(tied) > 1:
++            nv = max(tied, key=lambda t: (cnt(t), -abs(t - cur)))
++            if cnt(nv) > cnt(cur) and cnt(nv) >= 2:
++                P[i][a] = nv
++                changed.append([i, a, cur, nv])
++    return P, changed
++
++
+ def reconstruct(ep=EP, budget=25.0):
+     t0 = time.time()
+     S = Scene(ep)
+@@ -492,6 +633,19 @@ def reconstruct(ep=EP, budget=25.0):
+         if not changed and it >= 2:
+             break
+     P = [[snap(c) for c in p] for p in best_P]
++    repaired = False
++    ties = []
++    if unknown:
++        try:
++            Pr = stability_repair(S, sizes, [list(p) for p in P], unknown, t0 + budget * 0.4 + 6.0)
++            repaired = Pr != P
++            P = Pr
++        except Exception:
++            pass
++        try:
++            P, ties = center_ties(S, sizes, [list(p) for p in P], unknown, t0 + budget * 0.4 + 10.0)
++        except Exception:
++            pass
+     Q, sup = settle(sizes, P)
+     mism = {}
+     for vn in VIEWS:
+@@ -500,6 +654,7 @@ def reconstruct(ep=EP, budget=25.0):
+     overl = [[i, j] for i in range(N) for j in range(i + 1, N) if overlap3(sizes, Q, i, j)]
+     return dict(targets=Q, sizes=sizes, supports=sup, unknown=[list(u) for u in unknown],
+                 mismatch_px=mism, overlaps=overl, secs=round(time.time() - t0, 2),
++                unstable=unstable_parts(sizes, Q, sup), repaired=repaired, ties=ties,
+                 yaw=[float(p.get('target_yaw_deg', 0.0) or 0.0) for p in S.task['parts']])
+ 
+ 
+@@ -523,5 +678,6 @@ def run(args):
+             'supports': {str(i): sup[i] for i in range(len(Q))},
+             'build_order': order,
+             'mismatch_px': res['mismatch_px'], 'overlaps': res['overlaps'],
++            'unstable': res['unstable'], 'repaired': res['repaired'], 'ties': res['ties'],
+             'n_unknown_coords': len(res['unknown']), 'secs': res['secs'],
+             'note': 'targets are part centers (m); place in build_order; z already consistent with supports.'}

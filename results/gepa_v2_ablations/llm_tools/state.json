@@ -1,0 +1,3082 @@
+{
+  "base": "340c40d2b42c99e5230cbd06a460bac817f3d893",
+  "mode": "llm_tools",
+  "backend": "claude-sdk",
+  "actor_model": "claude-haiku-4-5",
+  "author_model": "claude-opus-5-5",
+  "tasks": [
+    "U0008",
+    "U0080",
+    "U0149",
+    "U0002",
+    "U0007",
+    "U0011",
+    "U0012",
+    "U0024",
+    "U0052"
+  ],
+  "scores": {
+    "340c40d2b42c99e5230cbd06a460bac817f3d893": {
+      "U0002": 0.041921,
+      "U0007": 0.021556,
+      "U0008": 0.438079,
+      "U0011": 0.01211,
+      "U0012": 0.0,
+      "U0024": 0.027425,
+      "U0052": 0.0,
+      "U0080": 0.033806,
+      "U0149": 0.049048
+    },
+    "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf": {
+      "U0002": 1.0,
+      "U0007": 1.0,
+      "U0008": 1.0,
+      "U0011": 1.0,
+      "U0012": 1.0,
+      "U0024": 0.458829,
+      "U0052": 1.0,
+      "U0080": 0.0,
+      "U0149": 1.0
+    },
+    "b77a95f52a6c4f9f201691076c413d494963b6bc": {
+      "U0002": 1.0,
+      "U0007": 1.0,
+      "U0008": 1.0,
+      "U0011": 1.0,
+      "U0012": 0.675433,
+      "U0024": 0.458849,
+      "U0052": 1.0,
+      "U0080": 1.0,
+      "U0149": 1.0
+    }
+  },
+  "pass_counts": {
+    "340c40d2b42c99e5230cbd06a460bac817f3d893": 0,
+    "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf": 7,
+    "b77a95f52a6c4f9f201691076c413d494963b6bc": 7
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "parent": "340c40d2b42c99e5230cbd06a460bac817f3d893",
+      "frontier_at_start": [
+        "340c40d2b42c99e5230cbd06a460bac817f3d893"
+      ],
+      "minibatch": [
+        "U0080",
+        "U0012",
+        "U0052"
+      ],
+      "proposal": {
+        "decision": "propose",
+        "hypothesis": "The parent (empty candidate, base prompt) failed because haiku misread target poses from the drawings (10-250 mm errors) and repeatedly tried to pick parked parts buried under other parked parts, producing planning_cpu_budget/no_feasible rejections. A deterministic in-sandbox vision+geometry solver that reconstructs exact targets from the drawings (tick OCR calibration + part-label OCR + hidden-part constrained search + support-exact z) combined with a state-aware planner that emits batches of safe move_part calls (unstack parked parts, clear the footprint, build bottom-up, retry with a different order after failures) lets the LLM act as a thin executor and should raise parts_correct sharply.",
+        "changes_summary": "New candidate (parent had none):\n- tools/castle_next.py + .json: (1) Per-view calibration: finds grid lines, OCRs tick labels using embedded 8x7 digit templates (splits merged glyphs and reads '-' and '.'), robust linear fit pixel->meters. (2) Part-label OCR of the white index boxes, including partly covered boxes with strict width/digit checks. Label center = projected part center, giving x/y/z estimates, median across views, snapped to 2.5 mm. (3) Parts with missing coordinates: constrained search where the label must fall under other label boxes in views where it is unseen, no 3D overlap, z only on table or on top of placed parts, scored by rectangle-edge darkness + palette color (index%7) + a bonus for supporting an otherwise floating part. (4) settle_z sets each z exactly to the support top, without dropping parts whose labels are far from any support. (5) Planner on live state.json: done = within 4 mm. Ready parts are those whose target supports are done, ordered bottom-up with failures deprioritized. Unstacks parked parts on top (places them at target if ready, otherwise parks them on a free table spot outside the structure bbox). Clears parts that block a target volume. Returns up to 5 moves per call, forward-simulated. Remembers the batch in /episode and counts failures and bad parking spots. Says submit when finished or stuck. Targets cached in /episode. mode='targets' lists all targets.\n- actor/prompt.md: concise replacement prompt defining the castle_next -> move_part loop -> submit.\n- skills/castle_build_loop.md: short loop/recovery rules.\n- actor/orchestration.py: instruction-only nudges (start: call castle_next; after a rejected move: call castle_next; on finish: submit).",
+        "expected_gain": "Target reconstruction is render-consistent on 8/9 samples (U0024 has 2 hidden-part ambiguities). The executor loop removes buried-pick and wrong-coordinate failures. I expect the minibatch (U0080, U0012, U0052) to go from about 0.0-0.03 to at least 0.5 partial credit each, with possible full passes on the 7-part tasks. Overall mean should rise from 0.069 to roughly 0.4-0.7, limited mainly by physical grasp/release failures in tight layers.",
+        "validation_notes": "validate_candidate ran on U0052, U0080, U0012 and U0024 with valid schema, ok tool results, about 0.3 s per call, and orchestration ok (turn-1 instruction). Candidate size is 28.8 KB, and the only tool, castle_next, has both .py and .json. Offline checks across all 9 samples: zero 3D overlaps, zero floating parts, and re-rendered views match target colors for every part in 8/9 tasks. U0080 targets match the hand-read drawing exactly. A closed-loop kinematic simulation (moves applied directly to state.json) reaches all parts at target on every task, never picks a part with something resting on it, and never places into an occupied volume. With 15% random move rejections, 8/9 tasks still finish; in U0024 one part was skipped after 4 failures. Known risks: parts hidden in all three views can be ambiguous (e.g., identical legs may swap); a part is abandoned after 4 counted failures; a redundant castle_next call without moving counts as a failure (the prompt forbids this)."
+      },
+      "author_meta": {
+        "model": "claude-opus-5-5",
+        "subtype": "success",
+        "stop_reason": "tool_use",
+        "usage": {
+          "input_tokens": 122,
+          "cache_creation_input_tokens": 147009,
+          "cache_read_input_tokens": 4649438,
+          "output_tokens": 92684,
+          "output_tokens_details": {
+            "thinking_tokens": 31308
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 147009,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 2957,
+              "cache_read_input_tokens": 147398,
+              "cache_creation_input_tokens": 1155,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 1155
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "sdk_estimated_cost_usd": 3.9602962000000006,
+        "assistant_turns": 155
+      },
+      "promoted": true,
+      "revision": "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf",
+      "status": "promoted",
+      "parent_minibatch_mean": 0.0113,
+      "child_minibatch_mean": 0.6667,
+      "minibatch_wall_s": 4187.5,
+      "minibatch_rows": [
+        {
+          "target_id": "U0080",
+          "parts": 7,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 0,
+          "failure_category": "budget_exhausted:total_tokens",
+          "input_tokens": 2594052,
+          "output_tokens": 11168,
+          "sim_steps": 101,
+          "wall_s": 142.3558647800237,
+          "n_tool_calls": 0,
+          "tokens_per_part": 372174.28571428574,
+          "sim_steps_per_part": 14.428571428571429,
+          "budget_exhausted": "total_tokens",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_2_0",
+            "missing_support_2_1",
+            "missing_support_3_2",
+            "missing_support_4_3",
+            "missing_support_5_4",
+            "missing_support_6_5"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.3264712127660104,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 1,
+              "position_error_m": 0.34202344664007944,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 2,
+              "position_error_m": 0.2402445257722221,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 3,
+              "position_error_m": 0.1920705957966054,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 4,
+              "position_error_m": 0.24118021653255006,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.23102475298054753,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.21112522976888914,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.0
+        },
+        {
+          "target_id": "U0012",
+          "parts": 30,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": true,
+          "parts_correct": 30,
+          "failure_category": "none",
+          "input_tokens": 521452,
+          "output_tokens": 8755,
+          "sim_steps": 37142,
+          "wall_s": 1824.5716783669777,
+          "n_tool_calls": 38,
+          "tokens_per_part": 17673.566666666666,
+          "sim_steps_per_part": 1238.0666666666666,
+          "budget_exhausted": null,
+          "failing_checks": [],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 6.032651548636345e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 1,
+              "position_error_m": 4.440465469539721e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 2,
+              "position_error_m": 2.888092570609423e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 3,
+              "position_error_m": 3.0754541350449654e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 9.017582699143148e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 5,
+              "position_error_m": 6.466622799950085e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.00010320330384432,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.00014290261750299915,
+              "orientation_error_deg": 0.1251145157995564,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.00013015174847742414,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.00014417503664023405,
+              "orientation_error_deg": 0.24066260858483682,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 10,
+              "position_error_m": 8.694574097507404e-05,
+              "orientation_error_deg": 0.15825874002676765,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.000252018302055344,
+              "orientation_error_deg": 0.6477026189053556,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.00014034976982460045,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.0001360093026403757,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.0001682776288456322,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.0002071766600501249,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.00020343484622912375,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.0002430666131777204,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.00013776408789556568,
+              "orientation_error_deg": 0.06852804019207596,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.0002574352125418441,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.0002514181302865257,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.00026605892921941437,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.00014739150170927918,
+              "orientation_error_deg": 0.06852804019207596,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.00029159547784050194,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.00028736911428888683,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.0003046579033437444,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.0003054778846019264,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.00017811183269710216,
+              "orientation_error_deg": 0.11190582380822714,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.0004981228367068395,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.00031329242029993234,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            }
+          ],
+          "partial_score": 1.0
+        },
+        {
+          "target_id": "U0052",
+          "parts": 31,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": true,
+          "parts_correct": 31,
+          "failure_category": "none",
+          "input_tokens": 498619,
+          "output_tokens": 7977,
+          "sim_steps": 36907,
+          "wall_s": 2216.876362766023,
+          "n_tool_calls": 40,
+          "tokens_per_part": 16341.806451612903,
+          "sim_steps_per_part": 1190.5483870967741,
+          "budget_exhausted": null,
+          "failing_checks": [],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.0008676743524429137,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 1,
+              "position_error_m": 8.311081958277413e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 2,
+              "position_error_m": 7.363903971091254e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 3,
+              "position_error_m": 8.109378234967362e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 6.614875794578249e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.0001595875135135828,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.00014882513169607267,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.00020421373087334323,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.0001660533707436215,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.00015761599283692108,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.00021635406831959362,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.00018741873656149004,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.00045601138471328524,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.0001691340036263884,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.00023712193899940164,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.00022830454700136058,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.00027751234432631767,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.0002970269436821823,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.00029082285998190214,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.0002567306500987326,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.00030402486467106957,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.0002858769279619807,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.0005652400526013638,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.00017496148867304824,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.00028880206892711467,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.00028737628945981305,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.00030981664169797983,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.0003146931617062089,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.0003016360632603041,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.0002904088849351654,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 30,
+              "position_error_m": 0.00028944180357480596,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            }
+          ],
+          "partial_score": 1.0
+        }
+      ],
+      "minibatch_profiles": [
+        {
+          "task": "U0080",
+          "order": 0,
+          "passed": false,
+          "score": 0.0,
+          "parts_correct": 0,
+          "parts": 7,
+          "failure_category": "budget_exhausted:total_tokens",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_2_0",
+            "missing_support_2_1",
+            "missing_support_3_2",
+            "missing_support_4_3",
+            "missing_support_5_4",
+            "missing_support_6_5"
+          ],
+          "turns": 7,
+          "sim_steps": 101,
+          "wall_s": 142.4,
+          "input_tokens": 2594052,
+          "output_tokens": 11168,
+          "tool_counts": {},
+          "first_move_turn": null,
+          "move_calls": 0,
+          "move_ok": 0,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 0,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 7,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 1,
+              "pos_err_mm": 342.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 0,
+              "pos_err_mm": 326.5,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 4,
+              "pos_err_mm": 241.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 2,
+              "pos_err_mm": 240.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 5,
+              "pos_err_mm": 231.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": []
+        },
+        {
+          "task": "U0012",
+          "order": 0,
+          "passed": true,
+          "score": 1.0,
+          "parts_correct": 30,
+          "parts": 30,
+          "failure_category": "none",
+          "failing_checks": [],
+          "turns": 38,
+          "sim_steps": 37142,
+          "wall_s": 1824.6,
+          "input_tokens": 521452,
+          "output_tokens": 8755,
+          "tool_counts": {
+            "castle_next": 7,
+            "move_part": 30,
+            "submit": 1
+          },
+          "first_move_turn": 2,
+          "move_calls": 30,
+          "move_ok": 30,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 30,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 0,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 28,
+              "pos_err_mm": 0.5,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 29,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 26,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 25,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 23,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 2,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 3,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 5,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 5,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 9,
+              "part": 7,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 10,
+              "part": 9,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            }
+          ]
+        },
+        {
+          "task": "U0052",
+          "order": 0,
+          "passed": true,
+          "score": 1.0,
+          "parts_correct": 31,
+          "parts": 31,
+          "failure_category": "none",
+          "failing_checks": [],
+          "turns": 40,
+          "sim_steps": 36907,
+          "wall_s": 2216.9,
+          "input_tokens": 498619,
+          "output_tokens": 7977,
+          "tool_counts": {
+            "castle_next": 8,
+            "move_part": 31,
+            "submit": 1
+          },
+          "first_move_turn": 2,
+          "move_calls": 31,
+          "move_ok": 31,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 31,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 0,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 0,
+              "pos_err_mm": 0.9,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 22,
+              "pos_err_mm": 0.6,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 12,
+              "pos_err_mm": 0.5,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 27,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 26,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 2,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.9
+            },
+            {
+              "turn": 3,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 5,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 6,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 9,
+              "part": 5,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 10,
+              "part": 8,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            }
+          ]
+        }
+      ],
+      "post_frontier": [
+        "340c40d2b42c99e5230cbd06a460bac817f3d893",
+        "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf"
+      ]
+    },
+    {
+      "round": 2,
+      "parent": "340c40d2b42c99e5230cbd06a460bac817f3d893",
+      "frontier_at_start": [
+        "340c40d2b42c99e5230cbd06a460bac817f3d893",
+        "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf"
+      ],
+      "minibatch": [
+        "U0149",
+        "U0052",
+        "U0012"
+      ],
+      "proposal": {
+        "decision": "propose",
+        "hypothesis": "The parent is an empty candidate, so a small LLM actor has to read the drawings itself and keeps mis-placing parts or picking buried ones. Round 1's tool-based approach scored 1.0 on 7 of 9 tasks, but its diff was cut off partway through the tool code. Rebuilding it should recover most of that score: a deterministic vision+geometry solver, plus a planner that tracks the live state and remembers failures. The LLM then only copies the next safe move_part calls. A few small recovery additions should also help: re-parking a part after repeated failures, stopping attempts on a part after 6 failures, and avoiding parking spots that already failed.",
+        "changes_summary": "- **candidate/tools/castle_next.py + .json (rebuilt, ~25 KB):**\n  - Kept Round 1's perception code: reads axis tick numbers to calibrate pixels to meters, reads part labels, handles stacked or hidden labels, places hidden parts by searching for the best fit, and snaps z to exact support contacts.\n  - Wrote the missing end of the target solver: a search box from the drawn-content extents, hidden parts placed lowest-first, and a final support pass.\n  - New planner: a part is placed only after its supports are at target; parts on top of a part are moved first; non-done parts inside a target box are cleared (placed directly if ready, otherwise parked); parking spots stay \u22654.5 cm from every target footprint and \u22653 cm from other parts, within reach.\n  - Failure memory in /episode/castle_mem.json: the first move of the last batch that didn't land counts as a failure; failing parts are tried after others, re-parked after 2 failures, and dropped after 6; failed parking spots are avoided.\n  - Targets are cached per episode. Each call returns at most 5 moves.\n- **actor/prompt.md, skills/castle_build_loop.md:** tight call-castle_next / execute / repeat / submit loop.\n- **actor/orchestration.py:** instruction-only nudges (start the loop, re-plan after a rejection, submit when told).",
+        "expected_gain": "Going from the parent's mean of 0.069 toward Round 1's level (about 0.83 mean, with 1.0 on U0012, U0052 and U0149). The minibatch (U0149, U0052, U0012) should go from about 0.02 to about 0.9 or higher. The new recovery steps may also help the harder tasks: Round 1 scored 0.46 on U0024 and 0 on U0080.",
+        "validation_notes": "**Targets:** I re-projected the reconstructed targets into all three drawings for all 9 samples. After a 2-pixel opening to remove edge noise, there are no leftover mismatch blobs. Every part is supported (on the table or on another part's top) and no two target parts overlap. Solving takes about 0.1 s.\n\nThis checks consistency with the drawings, not ground truth. Hidden parts placed by search (up to about 10 per hard task) could still be off.\n\n**Planner (mock runs):**\n- Executing moves exactly, all 9 samples finish fully (7 to 31 parts) with no buried picks, collisions or floating placements.\n- With 25% random rejections plus one part that fails its first 3 tries, all 15 runs (5 tasks \u00d7 3 seeds) still finish fully with no issues.\n- These mocks don't model gripper clearance, so they can't predict the simulator's planning_cpu_budget rejections.\n\n**Real dispatcher (validate_candidate):** I ran it on U0052, U0012, U0149, U0080 and U0024. Everything is valid with no exceptions, castle_next takes about 0.3 s, and orchestration's turn-1 output is correct. On U0149 it correctly moves part 0 off the stack before placing part 2.\n\n**Known side effect:** calling castle_next twice without executing the moves counts as one failure for the first part. That only changes the order; the part is still placed.\n\nCandidate size is 31 KB. The only tool, castle_next, has both its .py and .json."
+      },
+      "author_meta": {
+        "model": "claude-opus-5-5",
+        "subtype": "success",
+        "stop_reason": "tool_use",
+        "usage": {
+          "input_tokens": 72,
+          "cache_creation_input_tokens": 83481,
+          "cache_read_input_tokens": 1606399,
+          "output_tokens": 49178,
+          "output_tokens_details": {
+            "thinking_tokens": 9479
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 83481,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 1508,
+              "cache_read_input_tokens": 82596,
+              "cache_creation_input_tokens": 885,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 885
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "sdk_estimated_cost_usd": 1.9731444000000002,
+        "assistant_turns": 92
+      },
+      "promoted": true,
+      "revision": "b77a95f52a6c4f9f201691076c413d494963b6bc",
+      "status": "promoted",
+      "parent_minibatch_mean": 0.0163,
+      "child_minibatch_mean": 0.8918,
+      "minibatch_wall_s": 4825.0,
+      "minibatch_rows": [
+        {
+          "target_id": "U0149",
+          "parts": 7,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": true,
+          "parts_correct": 7,
+          "failure_category": "none",
+          "input_tokens": 68935,
+          "output_tokens": 2355,
+          "sim_steps": 7257,
+          "wall_s": 244.92935529409442,
+          "n_tool_calls": 11,
+          "tokens_per_part": 10184.285714285714,
+          "sim_steps_per_part": 1036.7142857142858,
+          "budget_exhausted": null,
+          "failing_checks": [],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 3.691887252734352e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 1,
+              "position_error_m": 2.8844278388967823e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 2,
+              "position_error_m": 9.11581471967741e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 3,
+              "position_error_m": 5.2369505287094304e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 4.2685172791308404e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 5,
+              "position_error_m": 9.418696129104985e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 6,
+              "position_error_m": 6.76860757414666e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            }
+          ],
+          "partial_score": 1.0
+        },
+        {
+          "target_id": "U0052",
+          "parts": 31,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": true,
+          "parts_correct": 31,
+          "failure_category": "none",
+          "input_tokens": 519486,
+          "output_tokens": 8489,
+          "sim_steps": 35558,
+          "wall_s": 2158.8265832060715,
+          "n_tool_calls": 40,
+          "tokens_per_part": 17031.451612903227,
+          "sim_steps_per_part": 1147.032258064516,
+          "budget_exhausted": null,
+          "failing_checks": [],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.0006832999235205257,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 1,
+              "position_error_m": 8.197246647861532e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 2,
+              "position_error_m": 7.08023989122717e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 3,
+              "position_error_m": 7.581277812807976e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 5.9091771664955676e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.00015762601488840413,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.00013866893389917394,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.00019551952900967193,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.00015680228703346478,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.00014507224243302092,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.00021675496008690328,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.0001848093598293705,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.0004795108826542827,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.0001659982355927482,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.0002427930687615458,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.00022734876173872764,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.0002634233133500359,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.00027321329600943334,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.0002837479031697278,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.0002373764459744595,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.000285393889362795,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.0002947737124621784,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.00027953213604227584,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.00017127383034163591,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.0005969495266979867,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.0006157100821888874,
+              "orientation_error_deg": 0.06852804019207596,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.0011315286922853138,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.00031667932215248833,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.0002997943166498718,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.0002849061487760192,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 30,
+              "position_error_m": 0.00030050988301453337,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            }
+          ],
+          "partial_score": 1.0
+        },
+        {
+          "target_id": "U0012",
+          "parts": 30,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 26,
+          "failure_category": "budget_exhausted:wall_s",
+          "input_tokens": 1340545,
+          "output_tokens": 14483,
+          "sim_steps": 43679,
+          "wall_s": 2419.2540584550006,
+          "n_tool_calls": 68,
+          "tokens_per_part": 45167.6,
+          "sim_steps_per_part": 1455.9666666666667,
+          "budget_exhausted": "wall_s",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_10_9",
+            "missing_support_11_9",
+            "missing_support_27_10",
+            "missing_support_28_8",
+            "missing_support_8_5"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 4.224657710175882e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 1,
+              "position_error_m": 3.7845246717871225e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 2,
+              "position_error_m": 2.4771143315474245e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 3,
+              "position_error_m": 2.9764997961380412e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 9.95197800657155e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 5,
+              "position_error_m": 5.964351786046302e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 6,
+              "position_error_m": 9.590381441883606e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.00010343738841759448,
+              "orientation_error_deg": 0.11190582380822714,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.21615242330508122,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.00011073331513520887,
+              "orientation_error_deg": 0.16785874404997686,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.2500081372965442,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.00018477683972759252,
+              "orientation_error_deg": 0.5650972602385571,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.00013657771925343644,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.00012483391698118361,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.00016369445186424655,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.0001992656737880721,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.0001976013555154297,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.0002479115500839021,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.00016107726172168691,
+              "orientation_error_deg": 0.14265249836352042,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.0002513131412543299,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.00024627534678305465,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.00026383883299151297,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.00015643709465659926,
+              "orientation_error_deg": 0.05595291023658669,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.00029059591817564244,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.00028474464388955373,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.00029901741729916717,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.00029862162526142467,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.36310775775211773,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.3314318764018051,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.00031009017279209965,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            }
+          ],
+          "partial_score": 0.675433
+        }
+      ],
+      "minibatch_profiles": [
+        {
+          "task": "U0149",
+          "order": 0,
+          "passed": true,
+          "score": 1.0,
+          "parts_correct": 7,
+          "parts": 7,
+          "failure_category": "none",
+          "failing_checks": [],
+          "turns": 11,
+          "sim_steps": 7257,
+          "wall_s": 244.9,
+          "input_tokens": 68935,
+          "output_tokens": 2355,
+          "tool_counts": {
+            "castle_next": 3,
+            "move_part": 7,
+            "submit": 1
+          },
+          "first_move_turn": 2,
+          "move_calls": 7,
+          "move_ok": 7,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 7,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 0,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 5,
+              "pos_err_mm": 0.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 2,
+              "pos_err_mm": 0.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 6,
+              "pos_err_mm": 0.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 3,
+              "pos_err_mm": 0.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 4,
+              "pos_err_mm": 0.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 2,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 3,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 5,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 5,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 9,
+              "part": 6,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            }
+          ]
+        },
+        {
+          "task": "U0052",
+          "order": 0,
+          "passed": true,
+          "score": 1.0,
+          "parts_correct": 31,
+          "parts": 31,
+          "failure_category": "none",
+          "failing_checks": [],
+          "turns": 40,
+          "sim_steps": 35558,
+          "wall_s": 2158.8,
+          "input_tokens": 519486,
+          "output_tokens": 8489,
+          "tool_counts": {
+            "castle_next": 8,
+            "move_part": 31,
+            "submit": 1
+          },
+          "first_move_turn": 2,
+          "move_calls": 31,
+          "move_ok": 31,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 31,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 0,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 26,
+              "pos_err_mm": 1.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 0,
+              "pos_err_mm": 0.7,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 25,
+              "pos_err_mm": 0.6,
+              "ori_err_deg": 0.1,
+              "upright": true
+            },
+            {
+              "part": 24,
+              "pos_err_mm": 0.6,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 12,
+              "pos_err_mm": 0.5,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 2,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.7
+            },
+            {
+              "turn": 3,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 5,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 6,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 9,
+              "part": 5,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 10,
+              "part": 7,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            }
+          ]
+        },
+        {
+          "task": "U0012",
+          "order": 0,
+          "passed": false,
+          "score": 0.675433,
+          "parts_correct": 26,
+          "parts": 30,
+          "failure_category": "budget_exhausted:wall_s",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_10_9",
+            "missing_support_11_9",
+            "missing_support_27_10",
+            "missing_support_28_8",
+            "missing_support_8_5"
+          ],
+          "turns": 68,
+          "sim_steps": 43679,
+          "wall_s": 2419.3,
+          "input_tokens": 1340545,
+          "output_tokens": 14483,
+          "tool_counts": {
+            "castle_next": 20,
+            "move_part": 48
+          },
+          "first_move_turn": 2,
+          "move_calls": 48,
+          "move_ok": 34,
+          "move_failed": 14,
+          "rejection_reasons": {
+            "planning_cpu_budget": 14
+          },
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 26,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 4,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 27,
+              "pos_err_mm": 363.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 28,
+              "pos_err_mm": 331.4,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 10,
+              "pos_err_mm": 250.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 8,
+              "pos_err_mm": 216.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 29,
+              "pos_err_mm": 0.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 2,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 3,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 5,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 5,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 9,
+              "part": 9,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 10,
+              "part": 7,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            }
+          ]
+        }
+      ],
+      "post_frontier": [
+        "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf",
+        "b77a95f52a6c4f9f201691076c413d494963b6bc"
+      ]
+    }
+  ],
+  "best": "b77a95f52a6c4f9f201691076c413d494963b6bc",
+  "final_frontier": [
+    "93dbebfb9ff13cc74d24b586b43b8ca37830f7cf",
+    "b77a95f52a6c4f9f201691076c413d494963b6bc"
+  ],
+  "heldout": {
+    "tasks": [
+      "U0297",
+      "U0337",
+      "U0236",
+      "U0078",
+      "U0161"
+    ],
+    "base": {
+      "episodes": 5,
+      "passed": 0,
+      "pass_rate": 0.0,
+      "mean_score": 0.0955,
+      "parts_correct": 3,
+      "parts_total": 53,
+      "part_accuracy": 0.0566,
+      "total_input_tokens": 7385672,
+      "total_output_tokens": 185935,
+      "mean_wall_s": 1694.64
+    },
+    "best": {
+      "episodes": 5,
+      "passed": 5,
+      "pass_rate": 1.0,
+      "mean_score": 1.0,
+      "parts_correct": 53,
+      "parts_total": 53,
+      "part_accuracy": 1.0,
+      "total_input_tokens": 554223,
+      "total_output_tokens": 15502,
+      "mean_wall_s": 630.54
+    },
+    "base_rows": [
+      {
+        "target_id": "U0297",
+        "parts": 9,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "tool_error",
+        "input_tokens": 1625948,
+        "output_tokens": 38732,
+        "sim_steps": 9732,
+        "wall_s": 1910.718863795977,
+        "n_tool_calls": 45,
+        "tokens_per_part": 184964.44444444444,
+        "sim_steps_per_part": 1081.3333333333333,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_8_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.277830246564693,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.3130313142810334,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.31239399126932904,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.3440757417434446,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.024501907157520517,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.04580477215716488,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.2146712472469487,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.12240364665113548,
+            "orientation_error_deg": 4.092054891603106,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.040314910445458485,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.031501
+      },
+      {
+        "target_id": "U0337",
+        "parts": 7,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 3,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1101170,
+        "output_tokens": 53240,
+        "sim_steps": 5904,
+        "wall_s": 1511.3966275019338,
+        "n_tool_calls": 25,
+        "tokens_per_part": 164915.7142857143,
+        "sim_steps_per_part": 843.4285714285714,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_2_0",
+          "missing_support_3_2",
+          "missing_support_5_3",
+          "missing_support_6_5"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.00018949530388990844,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.09000571031413987,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.3909869594497275,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 6.255286897861257e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.08999273104996387,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.31826343418673164,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 7.269679721832758e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 0.341964
+      },
+      {
+        "target_id": "U0236",
+        "parts": 8,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1482432,
+        "output_tokens": 30854,
+        "sim_steps": 6586,
+        "wall_s": 1763.729695249931,
+        "n_tool_calls": 46,
+        "tokens_per_part": 189160.75,
+        "sim_steps_per_part": 823.25,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_3_2",
+          "missing_support_4_2",
+          "missing_support_5_3",
+          "missing_support_5_4",
+          "missing_support_7_2"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.020516132119089356,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.10201542600862781,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.02832867486363207,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.1252870630644277,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.07484464207646263,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.24039932597123556,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.07106644561045608,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.2439639891207771,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.047331
+      },
+      {
+        "target_id": "U0078",
+        "parts": 11,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1964294,
+        "output_tokens": 34900,
+        "sim_steps": 21829,
+        "wall_s": 2116.772690469981,
+        "n_tool_calls": 53,
+        "tokens_per_part": 181744.9090909091,
+        "sim_steps_per_part": 1984.4545454545455,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_10_8",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_9_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.010031050092788776,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.10050176915255249,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.010030921249203184,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.10440113396507819,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.08131377011693461,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.056793739214199376,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.10454108488852172,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.10547046742618311,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.2913363134664808,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 9,
+            "position_error_m": 0.23135366756176962,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 10,
+            "position_error_m": 0.25375218109346426,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.049501
+      },
+      {
+        "target_id": "U0161",
+        "parts": 18,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1211828,
+        "output_tokens": 28209,
+        "sim_steps": 15329,
+        "wall_s": 1170.5948418820044,
+        "n_tool_calls": 36,
+        "tokens_per_part": 68890.94444444444,
+        "sim_steps_per_part": 851.6111111111111,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_0_-1",
+          "missing_support_10_7",
+          "missing_support_11_10",
+          "missing_support_11_9",
+          "missing_support_12_5",
+          "missing_support_13_12",
+          "missing_support_14_11",
+          "missing_support_15_4",
+          "missing_support_16_6",
+          "missing_support_17_6",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_9_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.21081464177097628,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.085168631853637,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.1274611048953407,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.22638902242820713,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.2152762340005464,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.26314149422595356,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.22190287748971835,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.11724113174163152,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.299037318240417,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 9,
+            "position_error_m": 0.1440722176853811,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 10,
+            "position_error_m": 0.0782817652164196,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 11,
+            "position_error_m": 0.28045576559175545,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 12,
+            "position_error_m": 0.3314072368720958,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 13,
+            "position_error_m": 0.40954804340854983,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 14,
+            "position_error_m": 0.21317207702331153,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 15,
+            "position_error_m": 0.1334130473786339,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 16,
+            "position_error_m": 0.28795276496704053,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 17,
+            "position_error_m": 0.29040326626906127,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.007144
+      }
+    ],
+    "best_rows": [
+      {
+        "target_id": "U0297",
+        "parts": 9,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": true,
+        "parts_correct": 9,
+        "failure_category": "none",
+        "input_tokens": 80914,
+        "output_tokens": 2570,
+        "sim_steps": 9798,
+        "wall_s": 594.3542134660529,
+        "n_tool_calls": 13,
+        "tokens_per_part": 9276.0,
+        "sim_steps_per_part": 1088.6666666666667,
+        "budget_exhausted": null,
+        "failing_checks": [],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 2.422762766275193e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 2.652570288464193e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 2,
+            "position_error_m": 2.1152039289088418e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 3,
+            "position_error_m": 2.4923482211692866e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 3.199887357868206e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 5,
+            "position_error_m": 3.2035629588515423e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 6,
+            "position_error_m": 3.9584010949852474e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 7,
+            "position_error_m": 5.4402498264860813e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 8,
+            "position_error_m": 5.417571328742653e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 1.0
+      },
+      {
+        "target_id": "U0337",
+        "parts": 7,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": true,
+        "parts_correct": 7,
+        "failure_category": "none",
+        "input_tokens": 62085,
+        "output_tokens": 2031,
+        "sim_steps": 8116,
+        "wall_s": 481.3863006209722,
+        "n_tool_calls": 11,
+        "tokens_per_part": 9159.42857142857,
+        "sim_steps_per_part": 1159.4285714285713,
+        "budget_exhausted": null,
+        "failing_checks": [],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.00019402041106040684,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 2.9880413480364444e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 2,
+            "position_error_m": 3.0193367041349104e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 3,
+            "position_error_m": 6.115166804028044e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 3.639371395312695e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 5,
+            "position_error_m": 3.443859509766147e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 6,
+            "position_error_m": 5.1166210233705855e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 1.0
+      },
+      {
+        "target_id": "U0236",
+        "parts": 8,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": true,
+        "parts_correct": 8,
+        "failure_category": "none",
+        "input_tokens": 77102,
+        "output_tokens": 2441,
+        "sim_steps": 9019,
+        "wall_s": 549.4176658799406,
+        "n_tool_calls": 12,
+        "tokens_per_part": 9942.875,
+        "sim_steps_per_part": 1127.375,
+        "budget_exhausted": null,
+        "failing_checks": [],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 5.017415415877117e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 4.708110836536183e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 2,
+            "position_error_m": 5.4037509291997204e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 3,
+            "position_error_m": 3.5288789407776904e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 2.6054485440620357e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 5,
+            "position_error_m": 3.580538959095938e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 6,
+            "position_error_m": 2.8825783791860644e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.0006457899139283721,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 1.0
+      },
+      {
+        "target_id": "U0078",
+        "parts": 11,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": true,
+        "parts_correct": 11,
+        "failure_category": "none",
+        "input_tokens": 111538,
+        "output_tokens": 3268,
+        "sim_steps": 12917,
+        "wall_s": 694.0806796189863,
+        "n_tool_calls": 16,
+        "tokens_per_part": 10436.90909090909,
+        "sim_steps_per_part": 1174.2727272727273,
+        "budget_exhausted": null,
+        "failing_checks": [],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 3.260760242120102e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 2.1649333477325468e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 2,
+            "position_error_m": 3.6808818356539025e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 3,
+            "position_error_m": 2.3449361963657776e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 3.298083570783951e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 5,
+            "position_error_m": 3.460959333329066e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 6,
+            "position_error_m": 4.468979480574416e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 7,
+            "position_error_m": 3.33411246493047e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 8,
+            "position_error_m": 5.36589259943528e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 9,
+            "position_error_m": 2.1736946789334606e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 10,
+            "position_error_m": 5.0673629799072825e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 1.0
+      },
+      {
+        "target_id": "U0161",
+        "parts": 18,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": true,
+        "parts_correct": 18,
+        "failure_category": "none",
+        "input_tokens": 222584,
+        "output_tokens": 5192,
+        "sim_steps": 20462,
+        "wall_s": 833.483731280081,
+        "n_tool_calls": 24,
+        "tokens_per_part": 12654.222222222223,
+        "sim_steps_per_part": 1136.7777777777778,
+        "budget_exhausted": null,
+        "failing_checks": [],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 3.069915102390287e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 2.5321043115758987e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 2,
+            "position_error_m": 2.937817009873972e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 3,
+            "position_error_m": 2.6349064967842163e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 5.320684587719619e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 5,
+            "position_error_m": 4.729215837854878e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 6,
+            "position_error_m": 5.006660907981331e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 7,
+            "position_error_m": 5.8953330980174125e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 8,
+            "position_error_m": 4.210077341659749e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 9,
+            "position_error_m": 7.037216742189183e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 10,
+            "position_error_m": 7.360538096451499e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 11,
+            "position_error_m": 8.417888923859607e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 12,
+            "position_error_m": 5.531285869038478e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 13,
+            "position_error_m": 5.05747777713598e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 14,
+            "position_error_m": 9.385304315876047e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 15,
+            "position_error_m": 5.163248147797771e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 16,
+            "position_error_m": 0.0005198350792352729,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 17,
+            "position_error_m": 5.775874587938516e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 1.0
+      }
+    ]
+  }
+}

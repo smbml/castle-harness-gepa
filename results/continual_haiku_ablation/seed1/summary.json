@@ -1,0 +1,95 @@
+{
+  "order_seed": 1,
+  "target_order": [
+    "U0011",
+    "U0012",
+    "U0024",
+    "U0007",
+    "U0002",
+    "U0008",
+    "U0052",
+    "U0080",
+    "U0149"
+  ],
+  "elapsed_s": 25714.4,
+  "arms": {
+    "continual_vlm": {
+      "passed": 0,
+      "total": 9,
+      "mean_score": 0.0246,
+      "parts_correct": 1,
+      "parts_total": 173,
+      "actor_input_tokens": 12103257,
+      "actor_output_tokens": 368712,
+      "reflect_input_tokens": 83132,
+      "reflect_output_tokens": 22548
+    },
+    "continual_png": {
+      "passed": 0,
+      "total": 9,
+      "mean_score": 0.0411,
+      "parts_correct": 1,
+      "parts_total": 173,
+      "actor_input_tokens": 12149080,
+      "actor_output_tokens": 291965,
+      "reflect_input_tokens": 94075,
+      "reflect_output_tokens": 21560
+    },
+    "gepa_nopng_continual": {
+      "passed": 0,
+      "total": 9,
+      "mean_score": 0.0566,
+      "parts_correct": 3,
+      "parts_total": 173,
+      "actor_input_tokens": 4750269,
+      "actor_output_tokens": 186042,
+      "reflect_input_tokens": 58477,
+      "reflect_output_tokens": 18381
+    },
+    "gepa_tools_continual": {
+      "passed": 7,
+      "total": 9,
+      "mean_score": 0.8603,
+      "parts_correct": 142,
+      "parts_total": 173,
+      "actor_input_tokens": 5697269,
+      "actor_output_tokens": 66707,
+      "reflect_input_tokens": 76169,
+      "reflect_output_tokens": 23257
+    }
+  },
+  "heldout": {
+    "continual_vlm": {
+      "passed": 0,
+      "total": 5,
+      "mean_score": 0.0424,
+      "parts_correct": 1,
+      "parts_total": 53,
+      "actor_tokens": 7378867
+    },
+    "continual_png": {
+      "passed": 0,
+      "total": 5,
+      "mean_score": 0.0681,
+      "parts_correct": 3,
+      "parts_total": 53,
+      "actor_tokens": 8298197
+    },
+    "gepa_nopng_continual": {
+      "passed": 0,
+      "total": 5,
+      "mean_score": 0.1092,
+      "parts_correct": 1,
+      "parts_total": 53,
+      "actor_tokens": 4829318
+    },
+    "gepa_tools_continual": {
+      "passed": 4,
+      "total": 5,
+      "mean_score": 0.8,
+      "parts_correct": 44,
+      "parts_total": 53,
+      "actor_tokens": 2700440
+    }
+  }
+}

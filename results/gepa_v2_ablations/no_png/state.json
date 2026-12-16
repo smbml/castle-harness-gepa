@@ -1,0 +1,3600 @@
+{
+  "base": "340c40d2b42c99e5230cbd06a460bac817f3d893",
+  "mode": "no_png",
+  "backend": "claude-sdk",
+  "actor_model": "claude-haiku-4-5",
+  "author_model": "claude-opus-5-5",
+  "tasks": [
+    "U0008",
+    "U0080",
+    "U0149",
+    "U0002",
+    "U0007",
+    "U0011",
+    "U0012",
+    "U0024",
+    "U0052"
+  ],
+  "scores": {
+    "340c40d2b42c99e5230cbd06a460bac817f3d893": {
+      "U0002": 0.041921,
+      "U0007": 0.021556,
+      "U0008": 0.438079,
+      "U0011": 0.01211,
+      "U0012": 0.0,
+      "U0024": 0.027425,
+      "U0052": 0.0,
+      "U0080": 0.033806,
+      "U0149": 0.049048
+    },
+    "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2": {
+      "U0002": 0.015377,
+      "U0007": 0.024164,
+      "U0008": 0.078819,
+      "U0011": 0.012771,
+      "U0012": 0.010381,
+      "U0024": 0.011146,
+      "U0052": 0.002422,
+      "U0080": 0.178672,
+      "U0149": 0.053405
+    },
+    "bdde53dfc661b848d94c5a97609e355ffae4aa1e": {
+      "U0002": 0.004704,
+      "U0007": 0.008437,
+      "U0008": 0.611706,
+      "U0011": 0.006132,
+      "U0012": 0.005369,
+      "U0024": 0.003408,
+      "U0052": 0.00318,
+      "U0080": 0.00524,
+      "U0149": 0.557021
+    }
+  },
+  "pass_counts": {
+    "340c40d2b42c99e5230cbd06a460bac817f3d893": 0,
+    "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2": 0,
+    "bdde53dfc661b848d94c5a97609e355ffae4aa1e": 0
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "parent": "340c40d2b42c99e5230cbd06a460bac817f3d893",
+      "frontier_at_start": [
+        "340c40d2b42c99e5230cbd06a460bac817f3d893"
+      ],
+      "minibatch": [
+        "U0080",
+        "U0012",
+        "U0052"
+      ],
+      "proposal": {
+        "decision": "propose",
+        "hypothesis": "The parent was the base prompt with nothing added, and it scored 0/9 (5 of 173 parts correct). Most rejected moves came back as `planning_cpu_budget` or `no_feasible_removal_or_grasp`. The ones I could trace had two causes: (a) trying to pick a parked part that had another part stacked on it (parked piles up to 4 deep are common, e.g. U0080 part 4 under part 2, U0149 part 2 under part 0, U0012 part 29 under 3 parts); (b) destinations taken from rough image readings, with z or support guessed wrong. I think the rest of the failures have the same causes, but I haven't confirmed that. The fix is to move the geometry out of the VLM's hands: the VLM only reads edges and centers from the drawings, and tools do the snapping, exact z from supports, overlap and tipping checks, build order, unstacking of parked piles and clearing of the build area, then hand back exact move_part arguments. An instruction-only guard stops identical failing moves from being resent.",
+        "changes_summary": "1) tools/castle_plan (.py + .json): takes the VLM's readings per part (x/y/z centers and/or x_range/y_range/z_range edges, optional `on` list of supports). It averages edge-based and center-based estimates using the exact part sizes, snaps x,y to the 5 mm grid, and recomputes every z from the support stack (table = size_z/2). It flags parts whose read z disagrees with their supports, centers outside the support contact area (tipping), and pairwise 3D overlaps. It builds a supports-first order, lists parked parts sitting in target volumes, and saves the plan to /episode/castle_plan.json. `merge=true` lets the VLM correct a few parts at a time.\n2) tools/castle_next (.py + .json): reads the saved plan and the live state.json and simulates up to 12 upcoming moves (default 6), returned as exact move_part arguments. It never picks a buried part: it finds the top of the pile and moves that part first, straight to its own target if that target is ready, otherwise to a free table spot outside the build area with 3 cm clearance. It parks parts occupying a target volume, only places parts whose supports are already within 4 mm of their targets, and reports progress, tipped parts and parked parts within 2 cm of the next destination. Parts rejected twice or more (reported via `failed_part` or recorded by the orchestration) drop to the back of the queue.\n3) actor/orchestration.py (instruction-only): gives a workflow instruction on turn 1. It reads move_part results without assuming a fixed result format, records failures per part to /episode for castle_next, and after a rejection tells the actor to call castle_next(failed_part=...). It escalates when the same failing move is repeated or after 4 failures in a row, and nudges the actor if castle_plan hasn't been called by turn 6.\n4) actor/prompt.md: the base prompt rewritten to describe the new tools, note that labels sit at each part's projected center and that parked parts can be stacked, drop the memory and run_python busywork, and stress partial credit (keep building; reset only if the build collapsed).\n5) skills/castle_build.md: how to read the drawings (edges against tick labels, x from FRONT, y from SIDE, z from FRONT/SIDE, hidden-part labels, the 5 mm grid), how to call castle_plan, and the castle_next loop.",
+        "expected_gain": "This should remove the buried-part rejections and the wrong-z / unsupported-destination rejections, which look like most of the parent's ~80 rejected moves. On the 7-part tasks (U0080, U0149, U0008) I'd expect several to all parts correct whenever the VLM reads within about 2.5 mm, since the tool then snaps to the right grid point. On the 19\u201331-part tasks (U0012, U0052) I'd expect the lower layers to be placed correctly, which should lift the mean partial score from 0.07 to roughly 0.25\u20130.45. Planning several moves per castle_next call also saves turns.",
+        "validation_notes": "All tool calls and the turn-1 orchestration check ran through validate_candidate on U0080, U0149, U0012, U0052 and U0008 with no exceptions. Each tool call took about 0.03\u20130.06 s, and the candidate is about 35 KB.\n- **U0080 and U0149:** feeding readings with a few mm of noise gave exact targets (for example z of 0.015, 0.035 and 0.045 m from the support stack) and the right supports, such as part 2 resting on parts 0 and 1.\n- **U0012:** with part 1 on top of part 5, which is on top of part 4, castle_next moved part 1 first, parked part 5 on a free spot and then placed part 4.\n- **U0052:** it moved parts 2, 4 and 6 off the piles straight to their own targets before placing the parts underneath.\n- **U0008:** a wrong z reading produced the z-mismatch warning, and castle_next with `failed_part` recorded the failure.\n- **Error paths:** calling castle_next before any plan returns a clear error, and `merge=true` correctly updated one part.\n- **Orchestration:** I tested it directly with mocked move_part results. It recorded per-part failures, escalated on a repeated identical move and reset its counters after a success.\n\nNot tested: I couldn't see the real format of `last_results`, so failure detection uses generic key and text matching (ok/success flags plus known rejection reason strings). Nothing was run in the real simulator."
+      },
+      "author_meta": {
+        "model": "claude-opus-5-5",
+        "subtype": "success",
+        "stop_reason": "tool_use",
+        "usage": {
+          "input_tokens": 62,
+          "cache_creation_input_tokens": 87003,
+          "cache_read_input_tokens": 1489456,
+          "output_tokens": 45076,
+          "output_tokens_details": {
+            "thinking_tokens": 17526
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 87003,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 2298,
+              "cache_read_input_tokens": 86020,
+              "cache_creation_input_tokens": 2527,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 2527
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "sdk_estimated_cost_usd": 1.8958504000000003,
+        "assistant_turns": 78
+      },
+      "promoted": true,
+      "revision": "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2",
+      "status": "promoted",
+      "parent_minibatch_mean": 0.0113,
+      "child_minibatch_mean": 0.0638,
+      "minibatch_wall_s": 3283.0,
+      "minibatch_rows": [
+        {
+          "target_id": "U0080",
+          "parts": 7,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 1,
+          "failure_category": "wrong_pose",
+          "input_tokens": 629766,
+          "output_tokens": 63698,
+          "sim_steps": 9255,
+          "wall_s": 824.6419941020431,
+          "n_tool_calls": 18,
+          "tokens_per_part": 99066.28571428571,
+          "sim_steps_per_part": 1322.142857142857,
+          "budget_exhausted": null,
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_2_0",
+            "missing_support_2_1",
+            "missing_support_4_3",
+            "missing_support_5_4",
+            "missing_support_6_5"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.04999488577988509,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 1,
+              "position_error_m": 0.056611749067502,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 2,
+              "position_error_m": 0.022863022332258367,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 3,
+              "position_error_m": 4.257738109849477e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 0.05380841648052385,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.011259434101884961,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.07071285741686971,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.178672
+        },
+        {
+          "target_id": "U0012",
+          "parts": 30,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 0,
+          "failure_category": "budget_exhausted:total_tokens",
+          "input_tokens": 1994504,
+          "output_tokens": 43355,
+          "sim_steps": 25623,
+          "wall_s": 1419.049635197036,
+          "n_tool_calls": 35,
+          "tokens_per_part": 67928.63333333333,
+          "sim_steps_per_part": 854.1,
+          "budget_exhausted": "total_tokens",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_10_9",
+            "missing_support_11_7",
+            "missing_support_11_9",
+            "missing_support_12_6",
+            "missing_support_13_6",
+            "missing_support_14_12",
+            "missing_support_14_13",
+            "missing_support_15_14",
+            "missing_support_16_14",
+            "missing_support_17_15",
+            "missing_support_17_16",
+            "missing_support_18_11",
+            "missing_support_19_17",
+            "missing_support_20_17",
+            "missing_support_21_19",
+            "missing_support_21_20",
+            "missing_support_22_18",
+            "missing_support_23_21",
+            "missing_support_24_21",
+            "missing_support_25_23",
+            "missing_support_25_24",
+            "missing_support_26_25",
+            "missing_support_27_10",
+            "missing_support_28_8",
+            "missing_support_29_26",
+            "missing_support_3_-1",
+            "missing_support_4_0",
+            "missing_support_4_1",
+            "missing_support_5_2",
+            "missing_support_5_3",
+            "missing_support_6_4",
+            "missing_support_6_5",
+            "missing_support_7_4",
+            "missing_support_7_5",
+            "missing_support_8_5",
+            "missing_support_9_4"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.026955917786454477,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 1,
+              "position_error_m": 0.16104346383943277,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 2,
+              "position_error_m": 0.06962492444522092,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 3,
+              "position_error_m": 0.25404991502855534,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 4,
+              "position_error_m": 0.05218221315904983,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.10402661266915458,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.1324145935659123,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.24462590247328994,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.2855150502107919,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.2423107399480336,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.4203487262700845,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.20617787624363368,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.15724301704518728,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.09706697489632722,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.41821064213817727,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.4678818292192765,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.15662723045027613,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.24943862448930204,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.2237565831981169,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.3953281187428912,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.21292284798401234,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.2872736180353616,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.12889304830703513,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.3201874321060638,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.4111161060799901,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.3209661796127721,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.3756502386895981,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.3941478280652073,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.40414814896543455,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.35073617215411645,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.010381
+        },
+        {
+          "target_id": "U0052",
+          "parts": 31,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 0,
+          "failure_category": "wrong_pose",
+          "input_tokens": 1978903,
+          "output_tokens": 40067,
+          "sim_steps": 6967,
+          "wall_s": 1035.3814654090675,
+          "n_tool_calls": 37,
+          "tokens_per_part": 65128.06451612903,
+          "sim_steps_per_part": 224.74193548387098,
+          "budget_exhausted": null,
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_11_8",
+            "missing_support_12_10",
+            "missing_support_12_11",
+            "missing_support_13_5",
+            "missing_support_14_7",
+            "missing_support_15_7",
+            "missing_support_16_14",
+            "missing_support_16_15",
+            "missing_support_17_16",
+            "missing_support_18_12",
+            "missing_support_19_12",
+            "missing_support_1_0",
+            "missing_support_20_18",
+            "missing_support_20_19",
+            "missing_support_21_16",
+            "missing_support_22_20",
+            "missing_support_23_13",
+            "missing_support_24_20",
+            "missing_support_25_17",
+            "missing_support_26_21",
+            "missing_support_27_26",
+            "missing_support_28_20",
+            "missing_support_29_16",
+            "missing_support_2_0",
+            "missing_support_3_0",
+            "missing_support_4_0",
+            "missing_support_5_1",
+            "missing_support_5_2",
+            "missing_support_6_3",
+            "missing_support_6_4",
+            "missing_support_7_5",
+            "missing_support_7_6",
+            "missing_support_8_5",
+            "missing_support_8_6",
+            "missing_support_9_6"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.09594025822425428,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 1,
+              "position_error_m": 0.459269897080959,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 2,
+              "position_error_m": 0.3830727388865723,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 3,
+              "position_error_m": 0.14012190042621278,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 4,
+              "position_error_m": 0.24091904405715545,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.32732782847047165,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.1484866227179217,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.18532749968918436,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.3124449345966691,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.18939212251620569,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.46939675792150926,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.2734223392283416,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.27358888870293546,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.4212205599458437,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.25888310682312904,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.2678358953701334,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.19786297858299634,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.2926652529265811,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.4363953487405972,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.19480264533233144,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.29607675368347763,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.233300208288551,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.29771613299460054,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.14776929344067996,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.4062395286786762,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.2617791485276432,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.28723730293481275,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.28479930276586496,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.4823193700358468,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.3044625637200723,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 30,
+              "position_error_m": 0.32542643813969757,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.002422
+        }
+      ],
+      "minibatch_profiles": [
+        {
+          "task": "U0080",
+          "order": 0,
+          "passed": false,
+          "score": 0.178672,
+          "parts_correct": 1,
+          "parts": 7,
+          "failure_category": "wrong_pose",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_2_0",
+            "missing_support_2_1",
+            "missing_support_4_3",
+            "missing_support_5_4",
+            "missing_support_6_5"
+          ],
+          "turns": 17,
+          "sim_steps": 9255,
+          "wall_s": 824.6,
+          "input_tokens": 629766,
+          "output_tokens": 63698,
+          "tool_counts": {
+            "get_task": 1,
+            "observe": 2,
+            "castle_plan": 2,
+            "castle_next": 3,
+            "move_part": 9,
+            "submit": 1
+          },
+          "first_move_turn": 5,
+          "move_calls": 9,
+          "move_ok": 9,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [
+            {
+              "turn": 2,
+              "tool": "castle_plan",
+              "error": ""
+            }
+          ],
+          "error_buckets": {
+            "le_5mm": 1,
+            "5_to_15mm": 1,
+            "15_to_50mm": 2,
+            "gt_50mm": 3,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 6,
+              "pos_err_mm": 70.7,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 1,
+              "pos_err_mm": 56.6,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 4,
+              "pos_err_mm": 53.8,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 0,
+              "pos_err_mm": 50.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 2,
+              "pos_err_mm": 22.9,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 5,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 7,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 9,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 10,
+              "part": 6,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.5
+            },
+            {
+              "turn": 12,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 13,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            }
+          ]
+        },
+        {
+          "task": "U0012",
+          "order": 0,
+          "passed": false,
+          "score": 0.010381,
+          "parts_correct": 0,
+          "parts": 30,
+          "failure_category": "budget_exhausted:total_tokens",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_10_9",
+            "missing_support_11_7",
+            "missing_support_11_9",
+            "missing_support_12_6",
+            "missing_support_13_6",
+            "missing_support_14_12",
+            "missing_support_14_13",
+            "missing_support_15_14",
+            "missing_support_16_14",
+            "missing_support_17_15",
+            "missing_support_17_16",
+            "missing_support_18_11",
+            "missing_support_19_17",
+            "missing_support_20_17",
+            "missing_support_21_19",
+            "missing_support_21_20",
+            "missing_support_22_18",
+            "missing_support_23_21",
+            "missing_support_24_21",
+            "missing_support_25_23",
+            "missing_support_25_24",
+            "missing_support_26_25",
+            "missing_support_27_10",
+            "missing_support_28_8",
+            "missing_support_29_26",
+            "missing_support_3_-1",
+            "missing_support_4_0",
+            "missing_support_4_1",
+            "missing_support_5_2",
+            "missing_support_5_3",
+            "missing_support_6_4",
+            "missing_support_6_5",
+            "missing_support_7_4",
+            "missing_support_7_5",
+            "missing_support_8_5",
+            "missing_support_9_4"
+          ],
+          "turns": 35,
+          "sim_steps": 25623,
+          "wall_s": 1419.0,
+          "input_tokens": 1994504,
+          "output_tokens": 43355,
+          "tool_counts": {
+            "get_task": 1,
+            "observe": 1,
+            "castle_plan": 6,
+            "castle_next": 4,
+            "move_part": 23
+          },
+          "first_move_turn": 10,
+          "move_calls": 23,
+          "move_ok": 23,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [
+            {
+              "turn": 3,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 4,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 6,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 7,
+              "tool": "castle_plan",
+              "error": ""
+            }
+          ],
+          "error_buckets": {
+            "le_5mm": 0,
+            "5_to_15mm": 0,
+            "15_to_50mm": 1,
+            "gt_50mm": 29,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 15,
+              "pos_err_mm": 467.9,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 10,
+              "pos_err_mm": 420.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 14,
+              "pos_err_mm": 418.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 24,
+              "pos_err_mm": 411.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 28,
+              "pos_err_mm": 404.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 10,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 11,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 12,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 13,
+              "part": 5,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 14,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 15,
+              "part": 7,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 17,
+              "part": 6,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 18,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            }
+          ]
+        },
+        {
+          "task": "U0052",
+          "order": 0,
+          "passed": false,
+          "score": 0.002422,
+          "parts_correct": 0,
+          "parts": 31,
+          "failure_category": "wrong_pose",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_11_8",
+            "missing_support_12_10",
+            "missing_support_12_11",
+            "missing_support_13_5",
+            "missing_support_14_7",
+            "missing_support_15_7",
+            "missing_support_16_14",
+            "missing_support_16_15",
+            "missing_support_17_16",
+            "missing_support_18_12",
+            "missing_support_19_12",
+            "missing_support_1_0",
+            "missing_support_20_18",
+            "missing_support_20_19",
+            "missing_support_21_16",
+            "missing_support_22_20",
+            "missing_support_23_13",
+            "missing_support_24_20",
+            "missing_support_25_17",
+            "missing_support_26_21",
+            "missing_support_27_26",
+            "missing_support_28_20",
+            "missing_support_29_16",
+            "missing_support_2_0",
+            "missing_support_3_0",
+            "missing_support_4_0",
+            "missing_support_5_1",
+            "missing_support_5_2",
+            "missing_support_6_3",
+            "missing_support_6_4",
+            "missing_support_7_5",
+            "missing_support_7_6",
+            "missing_support_8_5",
+            "missing_support_8_6",
+            "missing_support_9_6"
+          ],
+          "turns": 36,
+          "sim_steps": 6967,
+          "wall_s": 1035.4,
+          "input_tokens": 1978903,
+          "output_tokens": 40067,
+          "tool_counts": {
+            "get_task": 1,
+            "observe": 2,
+            "castle_plan": 6,
+            "castle_next": 10,
+            "move_part": 17,
+            "submit": 1
+          },
+          "first_move_turn": 9,
+          "move_calls": 17,
+          "move_ok": 5,
+          "move_failed": 12,
+          "rejection_reasons": {
+            "planning_cpu_budget": 10,
+            "no_feasible_removal_or_grasp": 2
+          },
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [
+            {
+              "turn": 2,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 3,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 4,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 5,
+              "tool": "castle_plan",
+              "error": ""
+            },
+            {
+              "turn": 6,
+              "tool": "castle_plan",
+              "error": ""
+            }
+          ],
+          "error_buckets": {
+            "le_5mm": 0,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 31,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 28,
+              "pos_err_mm": 482.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 10,
+              "pos_err_mm": 469.4,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 1,
+              "pos_err_mm": 459.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 18,
+              "pos_err_mm": 436.4,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 13,
+              "pos_err_mm": 421.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 9,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 1.0
+            },
+            {
+              "turn": 11,
+              "part": 2,
+              "ok": false,
+              "reason": "no_feasible_removal_or_grasp",
+              "err_mm": 787.0
+            },
+            {
+              "turn": 13,
+              "part": 3,
+              "ok": false,
+              "reason": "planning_cpu_budget",
+              "err_mm": 41.5
+            },
+            {
+              "turn": 15,
+              "part": 8,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 17,
+              "part": 9,
+              "ok": false,
+              "reason": "planning_cpu_budget",
+              "err_mm": 25.0
+            },
+            {
+              "turn": 18,
+              "part": 14,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 20,
+              "part": 16,
+              "ok": false,
+              "reason": "planning_cpu_budget",
+              "err_mm": 34.6
+            },
+            {
+              "turn": 21,
+              "part": 20,
+              "ok": false,
+              "reason": "planning_cpu_budget",
+              "err_mm": 19.9
+            }
+          ]
+        }
+      ],
+      "post_frontier": [
+        "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2",
+        "340c40d2b42c99e5230cbd06a460bac817f3d893"
+      ]
+    },
+    {
+      "round": 2,
+      "parent": "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2",
+      "frontier_at_start": [
+        "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2",
+        "340c40d2b42c99e5230cbd06a460bac817f3d893"
+      ],
+      "minibatch": [
+        "U0149",
+        "U0052",
+        "U0012"
+      ],
+      "proposal": {
+        "decision": "propose",
+        "hypothesis": "The parent got 1 of 173 parts correct, and its large tasks mostly ended on `budget_exhausted:total_tokens` with most parts never moved. I think the main cause is turn and token overhead, not physics. It used up to 10 `castle_plan` calls per task, `castle_next` calls that use a turn and return long JSON, long commentary, and repeated rejected moves; U0008 averaged about 61k input tokens per turn. A secondary cause is `castle_plan` errors with an empty message on the first call of almost every task, plausibly from a strict schema (`on:[\"table\"]`, string-encoded `parts`). Partial credit also rewards upright parts that end up within 5 cm or 20 cm of their target. So the hypothesis is: if every turn after the plan is spent on exactly one correct move, many more parts get moved, and that raises partial credit even when the image reading is imprecise. Direct tool dispatch is disabled in this ablation, so the orchestrator delivers the move as an instruction instead.",
+        "changes_summary": "1) orchestration.py (instruction-only): before every turn it reads `/episode/state.json` and the saved plan and runs a built-in copy of the build advisor. It then injects a short \"NEXT: move_part(part=\u2026, x=\u2026, y=\u2026, z=\u2026)\" line with progress, so the actor never spends a turn on `castle_next`. Other behaviour:\n   - Tracks rejected moves per part and steers away from repeats: other ready parts come first, and a blocker that keeps failing gets a different parking spot.\n   - Lists parts missing from the plan, says \"submit now\" when everything is at target or the build is stuck, and ignores \"only one move_part per turn\" rejections.\n   - Keeps an overlay of successful commanded poses in case `state.json` is not refreshed between turns (it is applied only while `sim_steps` is unchanged).\n2) Advisor (shared, identical code in `castle_next.py` and the orchestrator):\n   - Unstacks parked piles from the top, and sends a blocker straight to its own target when it is ready.\n   - Parking search tries four clearance levels and stays clear of each part's actual target footprint rather than the whole build bounding box.\n   - Parts whose target overlaps an already-placed part are skipped instead of halting the advisor.\n   - Fixed a progress-count bug (the count was taken after the simulated moves, not before).\n   - Output is compact.\n3) castle_plan rewrite:\n   - Accepts loose input: `parts` as a JSON string or dict, `index`/`id` keys, `center` lists, string numbers, `on:\"table\"`.\n   - Loose JSON schema, which should prevent the empty-message errors.\n   - Pulls near-coincident edges and centres of different parts together before snapping to the 5 mm grid.\n   - Repairs overlaps of up to 12.5 mm by nudging a part, and stacks parts whose footprints overlap by more than 5.5 mm instead of reporting OVERLAP.\n   - Still computes exact z from the supports, checks tipping and orders supports first; output is a short summary string.\n4) Shorter prompt and skill: precise reading guide (labels sit at part centres, rectangle size checks against `size_m`, grid interpolation, middle grid line is usually x=0.40 / y=0.00), one plan call, then follow NEXT with no commentary, no memory or `run_python`.",
+        "expected_gain": "The main expected gain is on the 19\u201331-part tasks. In simulation, building 30 parts took about 34 turns of exactly one move each (2 of those were parking moves for buried parts), instead of running out of budget after about 23 moves. If the live runs behave the same, almost all parts get moved near their targets, which earns proximity partial credit even with imperfect reading. On 7-part tasks, edge alignment improved exact-placement accuracy in a synthetic test with \u00b12\u20133 mm reading noise: from 0.63 to 0.76 per part at 2 mm, and from 0.35 to 0.43 at 3 mm. My rough guess for the mean partial score is 0.04 rising to about 0.10\u20130.20; that is a guess, not measured. A full pass still depends on how accurately the vision model reads the drawings.",
+        "validation_notes": "- `validate_candidate` came back valid (48 KB) on U0149, U0052, U0012 and U0002, with the orchestration test on; every `castle_plan` and `castle_next` call ran without exceptions in about 0.03\u20130.11 s. The plan inputs included string-encoded `parts`, `on:\"table\"`, `on:\"[9]\"`, `center` lists, an `index` key, string numbers and merges.\n- **Offline loop:** I ran the orchestrator against `castle_plan` and a simple stand-in simulator on U0052, U0012 and U0024 using random synthetic target plans. It never picked a buried part and finished at 29/29, 30/30 and 31/31. It also finished when `state.json` was never refreshed (the overlay path).\n- **Repeated failures:** with parts that always fail, alternate parking spots are proposed and other ready parts take priority. Once nothing else is possible, the same move repeats, and the instruction tells the actor to observe once and then submit.\n- **Advisor copies:** the code in `castle_next.py` and in the orchestrator is verified identical.\n- **Known limits:**\n  - Precision still depends on the vision model's readings.\n  - If heavy z-reading noise swaps the order of two stacked thin parts, they get the wrong z (about 10% of parts at \u03c3=6 mm).\n  - Failure detection depends on how move results are formatted, so it uses the parent's heuristics.\n  - The NEXT instruction still includes a \"Then:\" preview of the following move, which might tempt the actor to send two moves in one turn. The orchestrator ignores the resulting \"only one move_part\" rejection.\n- Both tools have a `.py` and a `.json`; there are no task-specific constants."
+      },
+      "author_meta": {
+        "model": "claude-opus-5-5",
+        "subtype": "success",
+        "stop_reason": "tool_use",
+        "usage": {
+          "input_tokens": 112,
+          "cache_creation_input_tokens": 152728,
+          "cache_read_input_tokens": 4988945,
+          "output_tokens": 90456,
+          "output_tokens_details": {
+            "thinking_tokens": 26887
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 152728,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 2170,
+              "cache_read_input_tokens": 151108,
+              "cache_creation_input_tokens": 3164,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 3164
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "sdk_estimated_cost_usd": 4.0293483,
+        "assistant_turns": 123
+      },
+      "promoted": true,
+      "revision": "bdde53dfc661b848d94c5a97609e355ffae4aa1e",
+      "status": "promoted",
+      "parent_minibatch_mean": 0.0221,
+      "child_minibatch_mean": 0.1885,
+      "minibatch_wall_s": 3224.5,
+      "minibatch_rows": [
+        {
+          "target_id": "U0149",
+          "parts": 7,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 5,
+          "failure_category": "knocked_over",
+          "input_tokens": 354235,
+          "output_tokens": 26815,
+          "sim_steps": 6849,
+          "wall_s": 535.1892450579908,
+          "n_tool_calls": 14,
+          "tokens_per_part": 54435.71428571428,
+          "sim_steps_per_part": 978.4285714285714,
+          "budget_exhausted": null,
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_5_3",
+            "missing_support_5_4",
+            "missing_support_6_5"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 3.0215480453910395e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 1,
+              "position_error_m": 2.4919558580811366e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 2,
+              "position_error_m": 6.186745529122557e-05,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 3,
+              "position_error_m": 4.33806016247795e-05,
+              "orientation_error_deg": 0.03956468205889273,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 4,
+              "position_error_m": 6.0723390005967674e-05,
+              "orientation_error_deg": 0.18130816839308894,
+              "upright": true,
+              "correct": true
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.09884711377777855,
+              "orientation_error_deg": 90.00060083903759,
+              "upright": false,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.30376931992765377,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.557021
+        },
+        {
+          "target_id": "U0052",
+          "parts": 31,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 0,
+          "failure_category": "wrong_pose",
+          "input_tokens": 603316,
+          "output_tokens": 17489,
+          "sim_steps": 22921,
+          "wall_s": 1425.6942193380091,
+          "n_tool_calls": 23,
+          "tokens_per_part": 20025.967741935485,
+          "sim_steps_per_part": 739.3870967741935,
+          "budget_exhausted": null,
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_11_8",
+            "missing_support_12_10",
+            "missing_support_12_11",
+            "missing_support_13_5",
+            "missing_support_14_7",
+            "missing_support_15_7",
+            "missing_support_16_14",
+            "missing_support_16_15",
+            "missing_support_17_16",
+            "missing_support_18_12",
+            "missing_support_19_12",
+            "missing_support_1_0",
+            "missing_support_20_18",
+            "missing_support_20_19",
+            "missing_support_21_16",
+            "missing_support_22_20",
+            "missing_support_23_13",
+            "missing_support_24_20",
+            "missing_support_25_17",
+            "missing_support_26_21",
+            "missing_support_27_25",
+            "missing_support_27_26",
+            "missing_support_28_20",
+            "missing_support_29_16",
+            "missing_support_2_0",
+            "missing_support_30_29",
+            "missing_support_3_0",
+            "missing_support_4_0",
+            "missing_support_5_1",
+            "missing_support_5_2",
+            "missing_support_6_3",
+            "missing_support_6_4",
+            "missing_support_7_5",
+            "missing_support_7_6",
+            "missing_support_8_5",
+            "missing_support_8_6",
+            "missing_support_9_6"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.045803459118392495,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 1,
+              "position_error_m": 0.45926650994504153,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 2,
+              "position_error_m": 0.3830446158936612,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 3,
+              "position_error_m": 0.1451155425731524,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 4,
+              "position_error_m": 0.2458885180075051,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.32732782851315617,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.14848603151290765,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.18532950815419605,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.31908700783151767,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.1942750141639302,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.46937702678689863,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.2734254964940297,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.2735902261087325,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.4212208359380169,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.36056776922555683,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.26915733471532705,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.19786289025989334,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.2926652529265811,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.43639167983400207,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.19480220949387553,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.2960794049993797,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.23330014473012153,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.2977160480369806,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.3561270600110799,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.4062392829171661,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.2661341525727123,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.2836039734033489,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.26574547806168053,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.48232098400030216,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.30756733301232997,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 30,
+              "position_error_m": 0.15441465169177548,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.00318
+        },
+        {
+          "target_id": "U0012",
+          "parts": 30,
+          "order_index": 0,
+          "condition": "wipe",
+          "backend": "claude-sdk",
+          "model": "claude-haiku-4-5",
+          "passed": false,
+          "parts_correct": 0,
+          "failure_category": "knocked_over",
+          "input_tokens": 1136724,
+          "output_tokens": 30598,
+          "sim_steps": 23559,
+          "wall_s": 1261.7645227899775,
+          "n_tool_calls": 29,
+          "tokens_per_part": 38910.73333333333,
+          "sim_steps_per_part": 785.3,
+          "budget_exhausted": null,
+          "failing_checks": [
+            "pose_valid",
+            "settled",
+            "missing_support_10_8",
+            "missing_support_10_9",
+            "missing_support_11_7",
+            "missing_support_11_9",
+            "missing_support_12_6",
+            "missing_support_13_6",
+            "missing_support_14_12",
+            "missing_support_14_13",
+            "missing_support_15_14",
+            "missing_support_16_14",
+            "missing_support_17_15",
+            "missing_support_17_16",
+            "missing_support_18_11",
+            "missing_support_19_17",
+            "missing_support_20_17",
+            "missing_support_21_19",
+            "missing_support_21_20",
+            "missing_support_22_18",
+            "missing_support_23_21",
+            "missing_support_24_21",
+            "missing_support_25_23",
+            "missing_support_25_24",
+            "missing_support_26_25",
+            "missing_support_27_10",
+            "missing_support_28_8",
+            "missing_support_29_26",
+            "missing_support_4_0",
+            "missing_support_4_1",
+            "missing_support_5_2",
+            "missing_support_5_3",
+            "missing_support_6_4",
+            "missing_support_6_5",
+            "missing_support_7_4",
+            "missing_support_7_5",
+            "missing_support_8_5",
+            "invalid_endpoint"
+          ],
+          "per_part_errors": [
+            {
+              "index": 0,
+              "position_error_m": 0.04269512911174516,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 1,
+              "position_error_m": 0.18429162710348268,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 2,
+              "position_error_m": 0.2657359497272222,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 3,
+              "position_error_m": 0.2598399240002044,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 4,
+              "position_error_m": 0.23390894317811614,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 5,
+              "position_error_m": 0.25010175009489,
+              "orientation_error_deg": 7.1157487428356045,
+              "upright": false,
+              "correct": false
+            },
+            {
+              "index": 6,
+              "position_error_m": 0.13240888685531033,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 7,
+              "position_error_m": 0.24462735966815757,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 8,
+              "position_error_m": 0.26668311950633805,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 9,
+              "position_error_m": 0.19467380402660497,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 10,
+              "position_error_m": 0.4157068801061747,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 11,
+              "position_error_m": 0.11764877073229553,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 12,
+              "position_error_m": 0.1619540537313628,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 13,
+              "position_error_m": 0.09706633757473931,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 14,
+              "position_error_m": 0.41821063959941834,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 15,
+              "position_error_m": 0.4349885224448267,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 16,
+              "position_error_m": 0.15662966105388548,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 17,
+              "position_error_m": 0.24943432968708135,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 18,
+              "position_error_m": 0.173538376577741,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 19,
+              "position_error_m": 0.39532913119150004,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 20,
+              "position_error_m": 0.21292267740236998,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 21,
+              "position_error_m": 0.28727245249976546,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 22,
+              "position_error_m": 0.2285364233803024,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 23,
+              "position_error_m": 0.4301352480817784,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 24,
+              "position_error_m": 0.2740814842948203,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 25,
+              "position_error_m": 0.32096696343934494,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 26,
+              "position_error_m": 0.36154720517036026,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 27,
+              "position_error_m": 0.39414497897594347,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 28,
+              "position_error_m": 0.4041465540499792,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            },
+            {
+              "index": 29,
+              "position_error_m": 0.35073611614571093,
+              "orientation_error_deg": 0.0,
+              "upright": true,
+              "correct": false
+            }
+          ],
+          "partial_score": 0.005369
+        }
+      ],
+      "minibatch_profiles": [
+        {
+          "task": "U0149",
+          "order": 0,
+          "passed": false,
+          "score": 0.557021,
+          "parts_correct": 5,
+          "parts": 7,
+          "failure_category": "knocked_over",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_5_3",
+            "missing_support_5_4",
+            "missing_support_6_5"
+          ],
+          "turns": 13,
+          "sim_steps": 6849,
+          "wall_s": 535.2,
+          "input_tokens": 354235,
+          "output_tokens": 26815,
+          "tool_counts": {
+            "get_task": 1,
+            "observe": 2,
+            "castle_plan": 1,
+            "move_part": 8,
+            "castle_next": 1,
+            "submit": 1
+          },
+          "first_move_turn": 3,
+          "move_calls": 8,
+          "move_ok": 5,
+          "move_failed": 3,
+          "rejection_reasons": {
+            "no_feasible_removal_or_grasp": 2,
+            "execution_guard:open:4:contacts=1": 1
+          },
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 5,
+            "5_to_15mm": 0,
+            "15_to_50mm": 0,
+            "gt_50mm": 2,
+            "tipped": 1
+          },
+          "worst_parts": [
+            {
+              "part": 6,
+              "pos_err_mm": 303.8,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 5,
+              "pos_err_mm": 98.8,
+              "ori_err_deg": 90.0,
+              "upright": false
+            },
+            {
+              "part": 2,
+              "pos_err_mm": 0.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 4,
+              "pos_err_mm": 0.1,
+              "ori_err_deg": 0.2,
+              "upright": true
+            },
+            {
+              "part": 3,
+              "pos_err_mm": 0.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 3,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 5,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 6,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 7,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 5,
+              "ok": false,
+              "reason": "execution_guard:open:4:contacts=1",
+              "err_mm": 95.1
+            },
+            {
+              "turn": 9,
+              "part": 5,
+              "ok": false,
+              "reason": "no_feasible_removal_or_grasp",
+              "err_mm": 95.1
+            },
+            {
+              "turn": 11,
+              "part": 5,
+              "ok": false,
+              "reason": "no_feasible_removal_or_grasp",
+              "err_mm": 95.1
+            }
+          ]
+        },
+        {
+          "task": "U0052",
+          "order": 0,
+          "passed": false,
+          "score": 0.00318,
+          "parts_correct": 0,
+          "parts": 31,
+          "failure_category": "wrong_pose",
+          "failing_checks": [
+            "pose_valid",
+            "missing_support_10_8",
+            "missing_support_11_8",
+            "missing_support_12_10",
+            "missing_support_12_11",
+            "missing_support_13_5",
+            "missing_support_14_7",
+            "missing_support_15_7",
+            "missing_support_16_14",
+            "missing_support_16_15",
+            "missing_support_17_16",
+            "missing_support_18_12",
+            "missing_support_19_12",
+            "missing_support_1_0",
+            "missing_support_20_18",
+            "missing_support_20_19",
+            "missing_support_21_16",
+            "missing_support_22_20",
+            "missing_support_23_13",
+            "missing_support_24_20",
+            "missing_support_25_17",
+            "missing_support_26_21",
+            "missing_support_27_25",
+            "missing_support_27_26",
+            "missing_support_28_20",
+            "missing_support_29_16",
+            "missing_support_2_0",
+            "missing_support_30_29",
+            "missing_support_3_0",
+            "missing_support_4_0",
+            "missing_support_5_1",
+            "missing_support_5_2",
+            "missing_support_6_3",
+            "missing_support_6_4",
+            "missing_support_7_5",
+            "missing_support_7_6",
+            "missing_support_8_5",
+            "missing_support_8_6",
+            "missing_support_9_6"
+          ],
+          "turns": 22,
+          "sim_steps": 22921,
+          "wall_s": 1425.7,
+          "input_tokens": 603316,
+          "output_tokens": 17489,
+          "tool_counts": {
+            "get_task": 1,
+            "observe": 1,
+            "castle_plan": 1,
+            "move_part": 19,
+            "submit": 1
+          },
+          "first_move_turn": 3,
+          "move_calls": 19,
+          "move_ok": 19,
+          "move_failed": 0,
+          "rejection_reasons": {},
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 0,
+            "5_to_15mm": 0,
+            "15_to_50mm": 1,
+            "gt_50mm": 30,
+            "tipped": 0
+          },
+          "worst_parts": [
+            {
+              "part": 28,
+              "pos_err_mm": 482.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 10,
+              "pos_err_mm": 469.4,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 1,
+              "pos_err_mm": 459.3,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 18,
+              "pos_err_mm": 436.4,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 13,
+              "pos_err_mm": 421.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 3,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.9
+            },
+            {
+              "turn": 4,
+              "part": 4,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 5,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 9,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 7,
+              "part": 14,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 26,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 9,
+              "part": 14,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 10,
+              "part": 15,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            }
+          ]
+        },
+        {
+          "task": "U0012",
+          "order": 0,
+          "passed": false,
+          "score": 0.005369,
+          "parts_correct": 0,
+          "parts": 30,
+          "failure_category": "knocked_over",
+          "failing_checks": [
+            "pose_valid",
+            "settled",
+            "missing_support_10_8",
+            "missing_support_10_9",
+            "missing_support_11_7",
+            "missing_support_11_9",
+            "missing_support_12_6",
+            "missing_support_13_6",
+            "missing_support_14_12",
+            "missing_support_14_13",
+            "missing_support_15_14",
+            "missing_support_16_14",
+            "missing_support_17_15",
+            "missing_support_17_16",
+            "missing_support_18_11",
+            "missing_support_19_17",
+            "missing_support_20_17",
+            "missing_support_21_19",
+            "missing_support_21_20",
+            "missing_support_22_18",
+            "missing_support_23_21",
+            "missing_support_24_21",
+            "missing_support_25_23",
+            "missing_support_25_24",
+            "missing_support_26_25",
+            "missing_support_27_10",
+            "missing_support_28_8",
+            "missing_support_29_26",
+            "missing_support_4_0",
+            "missing_support_4_1",
+            "missing_support_5_2",
+            "missing_support_5_3",
+            "missing_support_6_4",
+            "missing_support_6_5",
+            "missing_support_7_4",
+            "missing_support_7_5",
+            "missing_support_8_5",
+            "invalid_endpoint"
+          ],
+          "turns": 28,
+          "sim_steps": 23559,
+          "wall_s": 1261.8,
+          "input_tokens": 1136724,
+          "output_tokens": 30598,
+          "tool_counts": {
+            "get_task": 1,
+            "observe": 2,
+            "castle_plan": 1,
+            "move_part": 24,
+            "submit": 1
+          },
+          "first_move_turn": 3,
+          "move_calls": 24,
+          "move_ok": 21,
+          "move_failed": 3,
+          "rejection_reasons": {
+            "no_feasible_removal_or_grasp": 2,
+            "execution_guard:open:4:contacts=0": 1
+          },
+          "max_identical_run_python_streak": 0,
+          "tool_errors": [],
+          "error_buckets": {
+            "le_5mm": 0,
+            "5_to_15mm": 0,
+            "15_to_50mm": 1,
+            "gt_50mm": 29,
+            "tipped": 1
+          },
+          "worst_parts": [
+            {
+              "part": 15,
+              "pos_err_mm": 435.0,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 23,
+              "pos_err_mm": 430.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 14,
+              "pos_err_mm": 418.2,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 10,
+              "pos_err_mm": 415.7,
+              "ori_err_deg": 0.0,
+              "upright": true
+            },
+            {
+              "part": 28,
+              "pos_err_mm": 404.1,
+              "ori_err_deg": 0.0,
+              "upright": true
+            }
+          ],
+          "sample_moves": [
+            {
+              "turn": 3,
+              "part": 0,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 4,
+              "part": 1,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.5
+            },
+            {
+              "turn": 5,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 6,
+              "part": 11,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 7,
+              "part": 2,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 8,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            },
+            {
+              "turn": 9,
+              "part": 9,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.1
+            },
+            {
+              "turn": 10,
+              "part": 3,
+              "ok": true,
+              "reason": null,
+              "err_mm": 0.0
+            }
+          ]
+        }
+      ],
+      "post_frontier": [
+        "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2",
+        "340c40d2b42c99e5230cbd06a460bac817f3d893",
+        "bdde53dfc661b848d94c5a97609e355ffae4aa1e"
+      ]
+    }
+  ],
+  "best": "bdde53dfc661b848d94c5a97609e355ffae4aa1e",
+  "final_frontier": [
+    "047bbb4e38e2f73b109ea57ef48a75abe3ea0db2",
+    "340c40d2b42c99e5230cbd06a460bac817f3d893",
+    "bdde53dfc661b848d94c5a97609e355ffae4aa1e"
+  ],
+  "heldout": {
+    "tasks": [
+      "U0297",
+      "U0337",
+      "U0236",
+      "U0078",
+      "U0161"
+    ],
+    "base": {
+      "episodes": 5,
+      "passed": 0,
+      "pass_rate": 0.0,
+      "mean_score": 0.0955,
+      "parts_correct": 3,
+      "parts_total": 53,
+      "part_accuracy": 0.0566,
+      "total_input_tokens": 7385672,
+      "total_output_tokens": 185935,
+      "mean_wall_s": 1694.64
+    },
+    "best": {
+      "episodes": 5,
+      "passed": 0,
+      "pass_rate": 0.0,
+      "mean_score": 0.0472,
+      "parts_correct": 1,
+      "parts_total": 53,
+      "part_accuracy": 0.0189,
+      "total_input_tokens": 2211485,
+      "total_output_tokens": 161638,
+      "mean_wall_s": 904.46
+    },
+    "base_rows": [
+      {
+        "target_id": "U0297",
+        "parts": 9,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "tool_error",
+        "input_tokens": 1625948,
+        "output_tokens": 38732,
+        "sim_steps": 9732,
+        "wall_s": 1910.718863795977,
+        "n_tool_calls": 45,
+        "tokens_per_part": 184964.44444444444,
+        "sim_steps_per_part": 1081.3333333333333,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_8_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.277830246564693,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.3130313142810334,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.31239399126932904,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.3440757417434446,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.024501907157520517,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.04580477215716488,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.2146712472469487,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.12240364665113548,
+            "orientation_error_deg": 4.092054891603106,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.040314910445458485,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.031501
+      },
+      {
+        "target_id": "U0337",
+        "parts": 7,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 3,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1101170,
+        "output_tokens": 53240,
+        "sim_steps": 5904,
+        "wall_s": 1511.3966275019338,
+        "n_tool_calls": 25,
+        "tokens_per_part": 164915.7142857143,
+        "sim_steps_per_part": 843.4285714285714,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_2_0",
+          "missing_support_3_2",
+          "missing_support_5_3",
+          "missing_support_6_5"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.00018949530388990844,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.09000571031413987,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.3909869594497275,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 6.255286897861257e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.08999273104996387,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.31826343418673164,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 7.269679721832758e-05,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          }
+        ],
+        "partial_score": 0.341964
+      },
+      {
+        "target_id": "U0236",
+        "parts": 8,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1482432,
+        "output_tokens": 30854,
+        "sim_steps": 6586,
+        "wall_s": 1763.729695249931,
+        "n_tool_calls": 46,
+        "tokens_per_part": 189160.75,
+        "sim_steps_per_part": 823.25,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_3_2",
+          "missing_support_4_2",
+          "missing_support_5_3",
+          "missing_support_5_4",
+          "missing_support_7_2"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.020516132119089356,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.10201542600862781,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.02832867486363207,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.1252870630644277,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.07484464207646263,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.24039932597123556,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.07106644561045608,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.2439639891207771,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.047331
+      },
+      {
+        "target_id": "U0078",
+        "parts": 11,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1964294,
+        "output_tokens": 34900,
+        "sim_steps": 21829,
+        "wall_s": 2116.772690469981,
+        "n_tool_calls": 53,
+        "tokens_per_part": 181744.9090909091,
+        "sim_steps_per_part": 1984.4545454545455,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_10_8",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_9_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.010031050092788776,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.10050176915255249,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.010030921249203184,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.10440113396507819,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.08131377011693461,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.056793739214199376,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.10454108488852172,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.10547046742618311,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.2913363134664808,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 9,
+            "position_error_m": 0.23135366756176962,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 10,
+            "position_error_m": 0.25375218109346426,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.049501
+      },
+      {
+        "target_id": "U0161",
+        "parts": 18,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 1211828,
+        "output_tokens": 28209,
+        "sim_steps": 15329,
+        "wall_s": 1170.5948418820044,
+        "n_tool_calls": 36,
+        "tokens_per_part": 68890.94444444444,
+        "sim_steps_per_part": 851.6111111111111,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_0_-1",
+          "missing_support_10_7",
+          "missing_support_11_10",
+          "missing_support_11_9",
+          "missing_support_12_5",
+          "missing_support_13_12",
+          "missing_support_14_11",
+          "missing_support_15_4",
+          "missing_support_16_6",
+          "missing_support_17_6",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_9_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.21081464177097628,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.085168631853637,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.1274611048953407,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.22638902242820713,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.2152762340005464,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.26314149422595356,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.22190287748971835,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.11724113174163152,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.299037318240417,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 9,
+            "position_error_m": 0.1440722176853811,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 10,
+            "position_error_m": 0.0782817652164196,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 11,
+            "position_error_m": 0.28045576559175545,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 12,
+            "position_error_m": 0.3314072368720958,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 13,
+            "position_error_m": 0.40954804340854983,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 14,
+            "position_error_m": 0.21317207702331153,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 15,
+            "position_error_m": 0.1334130473786339,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 16,
+            "position_error_m": 0.28795276496704053,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 17,
+            "position_error_m": 0.29040326626906127,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.007144
+      }
+    ],
+    "best_rows": [
+      {
+        "target_id": "U0297",
+        "parts": 9,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "knocked_over",
+        "input_tokens": 382486,
+        "output_tokens": 32723,
+        "sim_steps": 5444,
+        "wall_s": 891.3707381840795,
+        "n_tool_calls": 13,
+        "tokens_per_part": 46134.333333333336,
+        "sim_steps_per_part": 604.8888888888889,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "settled",
+          "missing_support_1_-1",
+          "missing_support_3_-1",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_8_7",
+          "invalid_endpoint"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.27783122585350756,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.022342025726794553,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.31239399126184564,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.0223394126816087,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.07280576850538992,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.2822952049020756,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.030981727748865182,
+            "orientation_error_deg": 89.99984741151088,
+            "upright": false,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.036316242463495706,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.24735612156212677,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.045551
+      },
+      {
+        "target_id": "U0337",
+        "parts": 7,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 1,
+        "failure_category": "knocked_over",
+        "input_tokens": 343085,
+        "output_tokens": 34205,
+        "sim_steps": 7829,
+        "wall_s": 985.0915348059498,
+        "n_tool_calls": 14,
+        "tokens_per_part": 53898.57142857143,
+        "sim_steps_per_part": 1118.4285714285713,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_3_1",
+          "missing_support_3_2",
+          "missing_support_4_3",
+          "missing_support_5_3",
+          "missing_support_6_4"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.00019445425054840818,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": true
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.03988581128098224,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.0398601000073521,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.2194958218261131,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.1081712746333894,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.14055125695666326,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.022015576689525758,
+            "orientation_error_deg": 16.63619927312807,
+            "upright": false,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.138578
+      },
+      {
+        "target_id": "U0236",
+        "parts": 8,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "knocked_over",
+        "input_tokens": 273755,
+        "output_tokens": 56175,
+        "sim_steps": 4282,
+        "wall_s": 872.1771874389378,
+        "n_tool_calls": 11,
+        "tokens_per_part": 41241.25,
+        "sim_steps_per_part": 535.25,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_2_1",
+          "missing_support_3_2",
+          "missing_support_4_2",
+          "missing_support_5_3",
+          "missing_support_5_4",
+          "missing_support_6_2",
+          "missing_support_7_2"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.024748144295228175,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.2827822919415979,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.03586196744051501,
+            "orientation_error_deg": 36.592283836687294,
+            "upright": false,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.4382625570025232,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.06082855537993117,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.2403984641568027,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.08392165309099779,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.24396284916002964,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.024817
+      },
+      {
+        "target_id": "U0078",
+        "parts": 11,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 753676,
+        "output_tokens": 27102,
+        "sim_steps": 12343,
+        "wall_s": 965.7151618240168,
+        "n_tool_calls": 19,
+        "tokens_per_part": 70979.81818181818,
+        "sim_steps_per_part": 1122.090909090909,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_10_8",
+          "missing_support_1_-1",
+          "missing_support_2_-1",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_9_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.058307401143261224,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.08661501412549799,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.11570903992952207,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.15813705648853998,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.2004781669387655,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.050993037185837815,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.13112405869824356,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.2555361202160235,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.2913365078194231,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 9,
+            "position_error_m": 0.23135170128694785,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 10,
+            "position_error_m": 0.2537507705210076,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.013616
+      },
+      {
+        "target_id": "U0161",
+        "parts": 18,
+        "order_index": 0,
+        "condition": "wipe",
+        "backend": "claude-sdk",
+        "model": "claude-haiku-4-5",
+        "passed": false,
+        "parts_correct": 0,
+        "failure_category": "wrong_pose",
+        "input_tokens": 458483,
+        "output_tokens": 11433,
+        "sim_steps": 20406,
+        "wall_s": 807.9419262800366,
+        "n_tool_calls": 23,
+        "tokens_per_part": 26106.444444444445,
+        "sim_steps_per_part": 1133.6666666666667,
+        "budget_exhausted": null,
+        "failing_checks": [
+          "pose_valid",
+          "missing_support_10_7",
+          "missing_support_11_10",
+          "missing_support_12_5",
+          "missing_support_13_12",
+          "missing_support_14_11",
+          "missing_support_15_4",
+          "missing_support_16_6",
+          "missing_support_17_6",
+          "missing_support_1_-1",
+          "missing_support_4_0",
+          "missing_support_4_1",
+          "missing_support_5_2",
+          "missing_support_5_3",
+          "missing_support_6_4",
+          "missing_support_6_5",
+          "missing_support_7_4",
+          "missing_support_7_5",
+          "missing_support_8_6",
+          "missing_support_9_7"
+        ],
+        "per_part_errors": [
+          {
+            "index": 0,
+            "position_error_m": 0.10125460109541114,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 1,
+            "position_error_m": 0.24983484014999796,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 2,
+            "position_error_m": 0.03533234917400821,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 3,
+            "position_error_m": 0.13511841780723569,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 4,
+            "position_error_m": 0.14269938056206777,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 5,
+            "position_error_m": 0.1387809401868259,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 6,
+            "position_error_m": 0.22190217147869862,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 7,
+            "position_error_m": 0.11725225885230241,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 8,
+            "position_error_m": 0.3030170414373,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 9,
+            "position_error_m": 0.25916032574944875,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 10,
+            "position_error_m": 0.06747096394905408,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 11,
+            "position_error_m": 0.25684824850928095,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 12,
+            "position_error_m": 0.32742292632740216,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 13,
+            "position_error_m": 0.40534692313240067,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 14,
+            "position_error_m": 0.21317130994693612,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 15,
+            "position_error_m": 0.10885349934123487,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 16,
+            "position_error_m": 0.28476894809723957,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          },
+          {
+            "index": 17,
+            "position_error_m": 0.2888600601314092,
+            "orientation_error_deg": 0.0,
+            "upright": true,
+            "correct": false
+          }
+        ],
+        "partial_score": 0.013395
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Castle harness evolution · nine-task benchmark</title>
+<style>
+:root{color-scheme:light;--paper:#f8f9f5;--ink:#192923;--muted:#43574e;--line:#c7d2c8;--forest:#205c43}
+*{box-sizing:border-box}body{background:var(--paper);color:var(--ink);margin:0;font:16px/1.55 "Inter",system-ui,sans-serif}
+main,nav{max-width:76rem;margin:auto;padding:0 clamp(1rem,4vw,3rem)}header{border-bottom:1px solid var(--line)}
+nav{display:flex;justify-content:space-between;gap:1rem;align-items:center;min-height:3.5rem;flex-wrap:wrap}
+a{color:var(--forest);text-underline-offset:.2em}nav a{font-size:.94rem}main{padding-bottom:5rem}
+h1,h2{font-family:Georgia,serif;line-height:1.08;font-weight:500}h1{font-size:clamp(2.7rem,6vw,5.4rem);max-width:15ch;margin:3rem 0 1rem}
+h2{font-size:clamp(1.8rem,3vw,2.5rem);margin:0 0 1rem}h3{font-size:1.1rem}p{max-width:80ch}section{padding:2rem 0;border-bottom:1px solid var(--line)}
+.intro{font-size:1.15rem}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem}
+.cards article{border-top:3px solid var(--forest)}.cards strong{font:500 2.2rem Georgia,serif}.cards p,small,.pending{color:var(--muted)}
+.scroll{overflow:auto}table{border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.6rem;border-bottom:1px solid var(--line);white-space:nowrap}th[scope=row],small{display:block}
+td a{font-weight:650}.fail{color:#8a3921}small{font-weight:400}pre{max-height:28rem;overflow:auto;background:#eef2ec;padding:.8rem}
+summary{cursor:pointer;color:var(--forest)}footer{margin-top:2rem}.history article{margin:1rem 0}
+</style></head>
+<body><header><nav><b>Castle / Harness evolution</b><span><a href="#results">Results</a> · <a href="#method">Method</a> · <a href="#revisions">Git history</a></span></nav></header>
+<main><h1>Can a harness learn to build the same nine structures?</h1>
+<p class="intro">Each revision takes the Castle README benchmark from a fresh physical reset. Its successes and failures can inform the next revision. The {{provider}} actor is <code>{{model}}</code>. The study uses task orders {{orders}}.</p>
+{{continuation}}<section id="results"><h2>Best single harness by round</h2>
+<div class="cards">{{cards}}</div>
+<p>Each round's score is the best complete revision through that round. The study has {{receipt_count}} verified physical episodes. Pending cells have no scored outcome.</p>
+<div class="scroll"><table><thead><tr><th>Harness and order</th>{{tasks}}<th>Score</th></tr></thead><tbody>{{matrix}}</tbody></table></div>
+<p>Select a pass or failure to inspect the recorded tool-call trace. Across all completed episodes, the pool has solved {{coverage}}.</p>{{transitions}}</section>
+<section id="method"><h2>How a round works</h2>
+<p>The base uses the upstream image prompt and built-in tools. Each target starts with empty task memory and the original scene. The controller enforces 300 turns, 4 million tokens, 2 million simulator steps and three hours per episode. Castle's physical grader supplies the binary objective.</p>
+<p>GEPA tracks each candidate's pass score separately on each of the nine structures, averaged over the task orders. A specialist can remain on the frontier by solving a structure that a higher-scoring harness misses. Every opening frontier member gets one reflective mutation using measured traces on these same tasks. Candidates may edit prompts, skills, executable tools and the actor's per-turn orchestration.</p>
+<p>A round tries up to {{cap}} merges across its opening and refreshed frontier. It samples a bounded set of pairs, favors complementary performance and combines changes relative to a shared ancestor. A merged revision records both parents. Every distinct valid child faces the full suite. Only complete evaluations participate in selection.</p>
+<p>The simulator, verifier, task data and resource accounting run outside the editable actor. Python tools and the orchestration hook execute in an isolated namespace. Each physical action still passes through the controller. <a href="https://arxiv.org/html/2507.19457v2">GEPA algorithm</a>.</p>
+<h3>Comparison with upstream</h3><p>Upstream reports Claude Opus 5.5 at 8/18 with wiped memory and 13/18 with memory and reflection. This protocol uses the nine structures, the listed task orders, image task, physical checker, and per-episode limits. For SAIL testing, the actor, transport and Python isolation differ. SAIL uses a 4,096-token response limit and deduplicates repeated drawings. Each evolved revision has prior exposure to these targets. <a href="https://github.com/lianegalanti/castle-harness/blob/4c6e4f0611ac98c9e83491db652c96a68c028af8/README.md#results">Published baseline conditions</a>.</p></section>
+<section class="history" id="revisions"><h2>Git history</h2>{{history}}</section>
+<footer><h2>Run evidence</h2><p>This experiment has {{budget}}. The shared SAIL limit is $20 across this run and the earlier pilot. The controller admits work on physical GPU 0 while free.</p>
+{{scheduling}}
+<p><a href="study.json">Download the scores, settings, revision history and receipt hashes</a>. <a href="https://castle-harness-gepa-pilot.smb1997.chatgpt.site/pilot/">Earlier custom ten-task pilot</a>.</p></footer></main></body></html>

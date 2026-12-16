@@ -1,0 +1,842 @@
+diff --git a/evolved/actor/orchestration.py b/evolved/actor/orchestration.py
+new file mode 100644
+index 0000000..985d541
+--- /dev/null
++++ b/evolved/actor/orchestration.py
+@@ -0,0 +1,295 @@
++"""Deterministic build driver.
++
++turn flow: castle_plan (perception) -> repeated move_part (bottom-up, clearing parked
++stacks / obstacles first, verifying each placement from the latest state) -> submit.
++State is taken from the freshest source: observe/move results in last_results, else
++/episode/state.json; if neither is known to be fresh after a move, call observe().
++"""
++import json, os, math
++
++EP = '/episode'
++ST = os.path.join(EP, 'orch_state.json')
++PLAN = os.path.join(EP, 'castle_plan.json')
++TOL_XY = 0.003
++TOL_Z = 0.003
++
++
++def _load(path, default=None):
++    try:
++        with open(path) as f:
++            return json.load(f)
++    except Exception:
++        return default
++
++
++def _save(path, obj):
++    try:
++        with open(path, 'w') as f:
++            json.dump(obj, f)
++    except Exception:
++        pass
++
++
++def _log(msg):
++    try:
++        with open(os.path.join(EP, 'orch_log.txt'), 'a') as f:
++            f.write(str(msg)[:2000] + '\n')
++    except Exception:
++        pass
++
++
++def _find_parts(obj, depth=0):
++    """recursively find a list of parts with index+position"""
++    if depth > 6:
++        return None
++    if isinstance(obj, str):
++        s = obj.strip()
++        if '"position"' in s and ('{' in s):
++            try:
++                return _find_parts(json.loads(s), depth + 1)
++            except Exception:
++                # try to locate a JSON object inside the string
++                i = s.find('{')
++                j = s.rfind('}')
++                if 0 <= i < j:
++                    try:
++                        return _find_parts(json.loads(s[i:j + 1]), depth + 1)
++                    except Exception:
++                        return None
++        return None
++    if isinstance(obj, dict):
++        ps = obj.get('parts')
++        if isinstance(ps, list) and ps and isinstance(ps[0], dict) and 'position' in ps[0] and 'index' in ps[0]:
++            return {int(p['index']): [float(c) for c in p['position']] for p in ps}
++        for k, v in obj.items():
++            r = _find_parts(v, depth + 1)
++            if r:
++                return r
++        return None
++    if isinstance(obj, (list, tuple)):
++        for v in reversed(obj):
++            r = _find_parts(v, depth + 1)
++            if r:
++                return r
++    return None
++
++
++def _text(obj):
++    try:
++        return json.dumps(obj, default=str)
++    except Exception:
++        return str(obj)
++
++
++def _oxy(si, pi, sj, pj, eps=1e-3):
++    return (min(pi[0] + si[0] / 2, pj[0] + sj[0] / 2) - max(pi[0] - si[0] / 2, pj[0] - sj[0] / 2) > eps and
++            min(pi[1] + si[1] / 2, pj[1] + sj[1] / 2) - max(pi[1] - si[1] / 2, pj[1] - sj[1] / 2) > eps)
++
++
++def _o3(si, pi, sj, pj, eps=1e-3, m=0.0):
++    for a in range(3):
++        mm = m if a < 2 else 0.0
++        if min(pi[a] + si[a] / 2 + mm, pj[a] + sj[a] / 2) - max(pi[a] - si[a] / 2 - mm, pj[a] - sj[a] / 2) <= eps:
++            return False
++    return True
++
++
++def run(args):
++    try:
++        return _run(args or {})
++    except Exception as e:
++        _log('EXC ' + repr(e))
++        return None
++
++
++def _run(args):
++    turn = int(args.get('turn', 0) or 0)
++    last = args.get('last_results') or []
++    st = _load(ST, None) or {'phase': 'init', 'fails': {}, 'moves': 0, 'pending': None,
++                             'obs_after_move': 0, 'stale_mode': False, 'last_sim': None, 'done': False}
++    _log('turn %s last=%s' % (turn, _text(last)[:600]))
++    if st.get('done'):
++        return None
++    plan = _load(PLAN)
++    if plan is None:
++        if st.get('plan_calls', 0) >= 2:
++            st['done'] = True; _save(ST, st)
++            return {'instruction': 'Automatic planning failed. Call castle_plan yourself if useful, then build bottom-up with move_part and submit.'}
++        st['plan_calls'] = st.get('plan_calls', 0) + 1
++        _save(ST, st)
++        return {'tool': 'castle_plan', 'arguments': {}}
++
++    T = plan['targets']; sizes = plan['sizes']; sup = plan['supports']
++    order = plan['build_order']; yaw = plan.get('yaw') or [0.0] * len(T)
++    N = len(T)
++
++    # ---- current state
++    cur = _find_parts(last)
++    src = 'last'
++    sj = _load(os.path.join(EP, 'state.json'), {}) or {}
++    sim = sj.get('sim_steps')
++    if cur is None:
++        if st.get('pending') and st.get('pending_sim') is not None and sim == st.get('pending_sim') and not st.get('observed_once_for_pending'):
++            # state.json not refreshed since the move -> ask for observe
++            st['observed_once_for_pending'] = True
++            _save(ST, st)
++            return {'tool': 'observe', 'arguments': {}}
++        cur = _find_parts(sj)
++        src = 'state.json'
++    if cur is None:
++        _log('no state available')
++        return None
++    if len(cur) < N:
++        return None
++
++    def ok(i):
++        p = cur[i]; t = T[i]
++        return abs(p[0] - t[0]) <= TOL_XY and abs(p[1] - t[1]) <= TOL_XY and abs(p[2] - t[2]) <= TOL_Z
++
++    # ---- evaluate pending move
++    pend = st.get('pending')
++    if pend is not None:
++        k = str(pend['part'])
++        if pend.get('kind') == 'target':
++            if not ok(pend['part']):
++                st['fails'][k] = st['fails'].get(k, 0) + 1
++        else:
++            p = cur[pend['part']]
++            if math.hypot(p[0] - pend['xyz'][0], p[1] - pend['xyz'][1]) > 0.01:
++                st['fails']['s' + k] = st['fails'].get('s' + k, 0) + 1
++        st['pending'] = None
++        st['observed_once_for_pending'] = False
++
++    oks = [ok(i) for i in range(N)]
++    if all(oks):
++        st['done'] = True; _save(ST, st)
++        return {'tool': 'submit', 'arguments': {}}
++    if st['moves'] >= 4 * N + 30:
++        st['done'] = True; _save(ST, st)
++        return {'tool': 'submit', 'arguments': {}}
++
++    def top(i):
++        return cur[i][2] + sizes[i][2] / 2
++
++    def bot(i):
++        return cur[i][2] - sizes[i][2] / 2
++
++    def on_top_of(i):
++        return [j for j in range(N) if j != i and _oxy(sizes[i], cur[i], sizes[j], cur[j]) and abs(bot(j) - top(i)) < 0.006]
++
++    def topmost_above(i, seen=None):
++        seen = seen or set([i])
++        above = [j for j in on_top_of(i) if j not in seen]
++        if not above:
++            return i
++        j = above[0]
++        seen.add(j)
++        return topmost_above(j, seen)
++
++    def ready(i):
++        return all(oks[s] for s in sup[i])
++
++    def target_obstacles(i):
++        """non-ok parts intersecting target box of i (with small xy margin)"""
++        res = []
++        for j in range(N):
++            if j == i or oks[j]:
++                continue
++            if _o3(sizes[i], T[i], sizes[j], cur[j], eps=1e-3, m=0.004):
++                res.append(j)
++        return res
++
++    def staging_spot(j):
++        sj_ = sizes[j]
++        best = None
++        cx, cy = cur[j][0], cur[j][1]
++        xs = [0.20 + 0.01 * k for k in range(56)]
++        ys = [-0.26 + 0.01 * k for k in range(53)]
++        tb = [min(T[i][0] - sizes[i][0] / 2 for i in range(N)), max(T[i][0] + sizes[i][0] / 2 for i in range(N)),
++              min(T[i][1] - sizes[i][1] / 2 for i in range(N)), max(T[i][1] + sizes[i][1] / 2 for i in range(N))]
++        mT = 0.05
++        for x in xs:
++            for y in ys:
++                if (x + sj_[0] / 2 > tb[0] - mT and x - sj_[0] / 2 < tb[1] + mT and
++                        y + sj_[1] / 2 > tb[2] - mT and y - sj_[1] / 2 < tb[3] + mT):
++                    continue
++                p = [x, y, sj_[2] / 2]
++                bad = False
++                for k in range(N):
++                    if k == j:
++                        continue
++                    if _oxy([sj_[0] + 0.05, sj_[1] + 0.05, 0], p, sizes[k], cur[k]):
++                        bad = True
++                        break
++                if bad:
++                    continue
++                d = math.hypot(x - cx, y - cy)
++                if best is None or d < best[0]:
++                    best = (d, p)
++        return best[1] if best else None
++
++    def issue_target(i):
++        st['pending'] = {'part': i, 'kind': 'target', 'xyz': T[i]}
++        st['pending_sim'] = sim
++        st['moves'] += 1
++        _save(ST, st)
++        return {'tool': 'move_part', 'arguments': {'part': int(i), 'x': round(T[i][0], 4), 'y': round(T[i][1], 4),
++                                                   'z': round(T[i][2], 4), 'yaw_deg': float(yaw[i] if i < len(yaw) else 0.0)}}
++
++    def issue_stage(j):
++        p = staging_spot(j)
++        if p is None:
++            return None
++        st['pending'] = {'part': j, 'kind': 'stage', 'xyz': p}
++        st['pending_sim'] = sim
++        st['moves'] += 1
++        _save(ST, st)
++        return {'tool': 'move_part', 'arguments': {'part': int(j), 'x': round(p[0], 4), 'y': round(p[1], 4),
++                                                   'z': round(p[2], 4), 'yaw_deg': 0.0}}
++
++    def target_free(i):
++        return not target_obstacles(i)
++
++    def clear_for(i, depth=0):
++        """returns an action that makes progress toward placing i, or None if i can be placed now"""
++        # parts resting on i
++        above = [j for j in on_top_of(i)]
++        if above:
++            j = topmost_above(i)
++            if j != i:
++                if oks[j]:
++                    return 'blocked_by_ok'
++                if ready(j) and target_free(j) and st['fails'].get(str(j), 0) < 2 and not oks[j]:
++                    return issue_target(j)
++                if st['fails'].get('s' + str(j), 0) < 3:
++                    a = issue_stage(j)
++                    if a:
++                        return a
++                return 'stuck'
++        obst = target_obstacles(i)
++        for j in obst:
++            k = topmost_above(j)
++            if oks[k]:
++                continue
++            if st['fails'].get('s' + str(k), 0) < 3:
++                a = issue_stage(k)
++                if a:
++                    return a
++            return 'stuck'
++        return None
++
++    for max_f in (1, 2, 3):
++        for i in order:
++            if oks[i] or not ready(i):
++                continue
++            if st['fails'].get(str(i), 0) >= max_f:
++                continue
++            a = clear_for(i)
++            if a is None:
++                return issue_target(i)
++            if isinstance(a, dict):
++                return a
++    # nothing left to try
++    st['done'] = True
++    _save(ST, st)
++    return {'tool': 'submit', 'arguments': {}}
+diff --git a/evolved/tools/castle_plan.json b/evolved/tools/castle_plan.json
+new file mode 100644
+index 0000000..504176b
+--- /dev/null
++++ b/evolved/tools/castle_plan.json
+@@ -0,0 +1 @@
++{"description": "Reconstruct the exact 3D target structure from the three target drawings (reads target_top/front/side.png + task.json). Returns every part's exact target center [x,y,z] (m), its supporting parts, and a bottom-up build order. Also saves /episode/castle_plan.json. Call once at the start; takes a few seconds.", "parameters": {"properties": {"budget_s": {"description": "optional search time budget in seconds (default 25)", "type": "number"}}, "required": [], "type": "object"}}
+\ No newline at end of file
+diff --git a/evolved/tools/castle_plan.py b/evolved/tools/castle_plan.py
+new file mode 100644
+index 0000000..54c9261
+--- /dev/null
++++ b/evolved/tools/castle_plan.py
+@@ -0,0 +1,527 @@
++"""castle_plan: reconstruct the 3D target from the three orthographic drawings.
++
++Pipeline: OCR axis tick labels -> pixel/world calibration per view; read the white
++part-index label boxes (drawn at each part's projected centre, in index order) ->
++coordinates; render-and-compare search (part colour = PALETTE[idx % 7], painter's
++order) with overlap/support penalties for coordinates hidden in all views; snap to a
++5 mm grid; settle z so every part rests on the table or on its supports.
++Writes /episode/castle_plan.json.
++"""
++import json, time, os
++import numpy as np
++from PIL import Image
++from scipy import ndimage
++
++EP = '/episode'
++_T = {
++ 0: '0066600/0440440/0710170/0800070/0800070/0710170/0440440/0066600',
++ 1: '0005800/0063800/0010800/0000800/0000800/0000800/0000800/0000800',
++ 2: '0036720/0160170/0130070/0000350/0001710/0007200/0063000/0386660',
++ 3: '0056720/0440170/0100270/0005820/0000350/0500080/0530260/0166610',
++ 4: '0000280/0000680/0005380/0026080/0061080/0376685/0000080/0000080',
++ 5: '0276640/0330000/0430000/0556610/0530360/0100080/0530260/0166610',
++ 6: '0056610/0340360/0610040/0846610/0830360/0700080/0520260/0166610',
++ 7: '0566680/0000340/0000710/0003500/0006100/0026000/0062000/0160000',
++ 8: '0266620/0710170/0720270/0287820/0630350/0800080/0620270/0266620',
++ 9: '0166610/0620250/0800070/0630380/0166470/0400160/0630430/0166500',
++}
++TPL = {k: np.array([[int(c) for c in r] for r in v.split('/')], float) / 9.0 for k, v in _T.items()}
++PAL = [(160, 194, 232), (244, 190, 148), (177, 211, 167), (213, 184, 221),
++       (239, 218, 142), (143, 207, 205), (232, 166, 173)]
++G = 0.005
++VIEWS = ['top', 'front', 'side']
++# view: (horizontal world axis, vertical world axis, depth axis, painter sign)
++VAX = {'top': (0, 1, 2, 1), 'front': (0, 2, 1, -1), 'side': (1, 2, 0, 1)}
++
++
++def load(path):
++    return np.array(Image.open(path).convert('RGB')).astype(int)
++
++
++def grid_lines(im):
++    g = (im[:, :, 0] == 224) & (im[:, :, 1] == 228) & (im[:, :, 2] == 233)
++    cs = g.sum(0); rs = g.sum(1)
++
++    def merge(a):
++        out = []
++        for v in a:
++            if out and v - out[-1][-1] <= 1:
++                out[-1].append(v)
++            else:
++                out.append([v])
++        return [float(np.mean(o)) for o in out]
++    return merge([c for c in range(im.shape[1]) if cs[c] > 60]), merge([r for r in range(im.shape[0]) if rs[r] > 60])
++
++
++def classify_digit(win):
++    best = (None, 1e9)
++    W = win.shape[1]
++    for d, t in TPL.items():
++        for dx in range(-2, W - 7 + 3):
++            cand = np.zeros((8, W))
++            for c in range(7):
++                cc = c + dx
++                if 0 <= cc < W:
++                    cand[:, cc] = t[:, c]
++            e = np.abs(cand - win).sum()
++            if e < best[1]:
++                best = (d, e)
++    return best
++
++
++def read_number(reg):
++    ink = reg.astype(float)
++    m = ink.max()
++    if m < 40:
++        return None
++    ink = ink / m
++    rows = np.where((ink > 0.25).any(1))[0]
++    if len(rows) == 0:
++        return None
++    bot = rows[-1]; top = bot - 7
++    if top < 0:
++        return None
++    band = ink[top:bot + 1]
++    dot = None
++    for c in range(band.shape[1]):
++        if band[7, c] > 0.3 and band[:6, c].max() < 0.2:
++            dot = c
++            break
++    if dot is None or dot < 5:
++        return None
++
++    def dig(x0, x1):
++        x0 = max(0, x0); x1 = min(band.shape[1], x1)
++        if x1 - x0 < 4:
++            return (None, 1e9)
++        return classify_digit(band[:, x0:x1])
++    d0 = dig(dot - 7, dot); d1 = dig(dot + 1, dot + 8); d2 = dig(dot + 7, dot + 14)
++    if None in (d0[0], d1[0], d2[0]):
++        return None
++    neg = False
++    lx = max(0, dot - 13)
++    left = band[:, lx:max(lx, dot - 7)]
++    if left.size and left[3:6].max() > 0.3 and left[0:2].max() < 0.3 and left[7:].max() < 0.3:
++        neg = True
++    v = d0[0] + d1[0] / 10.0 + d2[0] / 100.0
++    return -v if neg else v
++
++
++def robust_fit(pairs):
++    if len(pairs) < 2:
++        return None
++    best = None
++    for i in range(len(pairs)):
++        for j in range(i + 1, len(pairs)):
++            (p1, v1), (p2, v2) = pairs[i], pairs[j]
++            if p1 == p2 or v1 == v2:
++                continue
++            a = (v2 - v1) / (p2 - p1); b = v1 - a * p1
++            inl = [(p, v) for p, v in pairs if abs(a * p + b - v) < 0.003]
++            if best is None or len(inl) > len(best):
++                best = inl
++    if not best or len(best) < 2:
++        return None
++    P = np.array([p for p, v in best]); V = np.array([v for p, v in best])
++    a, b = np.polyfit(P, V, 1)
++    return float(a), float(b)
++
++
++def axis_calib(im):
++    cols, rows = grid_lines(im)
++    ink = np.clip(253 - im.min(2), 0, 255)
++    H, W = ink.shape
++    hx, vy = [], []
++    for c in cols:
++        ci = int(round(c))
++        v = read_number(ink[468:494, max(0, ci - 20):min(W, ci + 20)])
++        if v is not None:
++            hx.append((c, v))
++    for r in rows:
++        ri = int(round(r))
++        v = read_number(ink[max(0, ri - 9):ri + 10, 0:46])
++        if v is not None:
++            vy.append((r, v))
++    return robust_fit(hx), robust_fit(vy)
++
++
++def classify_exact(win):
++    best = (None, 1e9)
++    for d, t in TPL.items():
++        if win.shape != t.shape:
++            continue
++        e = np.abs(t - win).sum()
++        if e < best[1]:
++            best = (d, e)
++    return best
++
++
++def label_boxes(im):
++    wh = (im == 255).all(2)
++    lab, n = ndimage.label(wh)
++    out = []
++    H, W = wh.shape
++    for k, sl in enumerate(ndimage.find_objects(lab)):
++        h = sl[0].stop - sl[0].start; w = sl[1].stop - sl[1].start
++        if (h, w) == (11, 9):
++            nd = 1
++        elif (h, w) == (11, 15):
++            nd = 2
++        else:
++            continue
++        y0 = sl[0].start; x0 = sl[1].start
++        if y0 < 1 or x0 < 1 or y0 + 12 > H or x0 + w + 1 > W:
++            continue
++        if (lab[sl] == k + 1).sum() < h * w * 0.5:
++            continue
++        ink = 255 - im[y0 - 1:y0 + 12, x0 - 1:x0 + w + 1].min(2)
++        digs = []; ok = True
++        for j in range(nd):
++            win = ink[4:12, 1 + 6 * j:1 + 6 * j + 7].astype(float) / 255.0
++            d, e = classify_exact(win)
++            if d is None or e > 6:
++                ok = False
++            digs.append(d)
++        if not ok:
++            continue
++        out.append({'idx': int(''.join(str(d) for d in digs)),
++                    'cx': x0 - 1 + (w + 2) / 2.0 - 0.5, 'cy': y0 - 1 + 6.0})
++    return out
++
++
++def classmap(im):
++    cm = np.full(im.shape[:2], -1, np.int8)
++    for k, c in enumerate(PAL):
++        cm[(im[:, :, 0] == c[0]) & (im[:, :, 1] == c[1]) & (im[:, :, 2] == c[2])] = k
++    bg = ((im[:, :, 0] == 250) & (im[:, :, 1] == 251) & (im[:, :, 2] == 253)) | \
++         ((im[:, :, 0] == 224) & (im[:, :, 1] == 228) & (im[:, :, 2] == 233))
++    cm[bg] = 7
++    bad = ndimage.binary_dilation(cm < 0, iterations=2)
++    cm[bad] = -1
++    return cm
++
++
++def snap(v, g=G):
++    return round(round(v / g) * g, 4)
++
++
++class Scene:
++    def __init__(self, ep):
++        self.task = json.load(open(ep + '/task.json'))
++        self.sizes = [list(map(float, p['size_m'])) for p in self.task['parts']]
++        self.N = len(self.sizes)
++        self.v = {}
++        for vn in VIEWS:
++            im = load(ep + '/target_%s.png' % vn)
++            fx, fy = axis_calib(im)
++            if fx is None or fy is None:
++                raise RuntimeError('axis calibration failed for ' + vn)
++            labs = [b for b in label_boxes(im) if b['idx'] < self.N]
++            white = (im == 255).all(2) | (im.max(2) < 120)
++            self.v[vn] = dict(fx=fx, fy=fy, cm=classmap(im), labs=labs, white=white)
++
++    def w2p(self, vn, h, vv):
++        fx, fy = self.v[vn]['fx'], self.v[vn]['fy']
++        return (h - fx[1]) / fx[0], (vv - fy[1]) / fy[0]
++
++    def rect(self, vn, i, pos):
++        ha, va, da, ds = VAX[vn]
++        s = self.sizes[i]
++        x0, y0 = self.w2p(vn, pos[ha] - s[ha] / 2, pos[va] - s[va] / 2)
++        x1, y1 = self.w2p(vn, pos[ha] + s[ha] / 2, pos[va] + s[va] / 2)
++        xa, xb = sorted((x0, x1)); ya, yb = sorted((y0, y1))
++        return int(round(xa)), int(round(ya)), int(round(xb)), int(round(yb))
++
++    def render(self, vn, P, active):
++        ha, va, da, ds = VAX[vn]
++        H, W = self.v[vn]['cm'].shape
++        out = np.full((H, W), 7, np.int8)
++        for i in sorted(active, key=lambda i: ds * P[i][da]):
++            xa, ya, xb, yb = self.rect(vn, i, P[i])
++            xa = max(xa, 0); ya = max(ya, 0); xb = min(xb, W); yb = min(yb, H)
++            if xa < xb and ya < yb:
++                out[ya:yb, xa:xb] = i % 7
++        return out
++
++    def score(self, vn, P, active):
++        cm = self.v[vn]['cm']
++        r = self.render(vn, P, active)
++        m = cm >= 0
++        return int(((r == cm) & m).sum()), int(m.sum())
++
++
++def ov1(a0, a1, b0, b1):
++    return min(a1, b1) - max(a0, b0)
++
++
++def _oxy(si, pi, sj, pj, eps=1e-4):
++    return (ov1(pi[0] - si[0] / 2, pi[0] + si[0] / 2, pj[0] - sj[0] / 2, pj[0] + sj[0] / 2) > eps and
++            ov1(pi[1] - si[1] / 2, pi[1] + si[1] / 2, pj[1] - sj[1] / 2, pj[1] + sj[1] / 2) > eps)
++
++
++def overlap3(sizes, P, i, j, eps=1e-4):
++    return all(ov1(P[i][a] - sizes[i][a] / 2, P[i][a] + sizes[i][a] / 2,
++                   P[j][a] - sizes[j][a] / 2, P[j][a] + sizes[j][a] / 2) > eps for a in range(3))
++
++
++def overlap_xy(sizes, P, i, j, eps=1e-4):
++    return _oxy(sizes[i], P[i], sizes[j], P[j], eps)
++
++
++def settle(sizes, P, tol=0.0045):
++    N = len(P)
++    order = sorted(range(N), key=lambda i: (P[i][2] - sizes[i][2] / 2, i))
++    Z, sup, placed = {}, {}, []
++    for i in order:
++        b = P[i][2] - sizes[i][2] / 2
++        best_top, ss = 0.0, []
++        for j in placed:
++            Pj = [P[j][0], P[j][1], Z[j]]
++            if _oxy(sizes[i], P[i], sizes[j], Pj):
++                top = Z[j] + sizes[j][2] / 2
++                if top <= b + tol:
++                    if abs(top - best_top) < 1e-6:
++                        ss.append(j)
++                    elif top > best_top:
++                        best_top, ss = top, [j]
++        Z[i] = round(best_top + sizes[i][2] / 2, 4)
++        sup[i] = ss
++        placed.append(i)
++    return [[P[i][0], P[i][1], Z[i]] for i in range(N)], [sup[i] for i in range(N)]
++
++
++def reconstruct(ep=EP, budget=25.0):
++    t0 = time.time()
++    S = Scene(ep)
++    N = S.N; sizes = S.sizes
++    lists = [[[], [], []] for _ in range(N)]
++    labelled = {vn: set() for vn in VIEWS}
++    for vn in VIEWS:
++        ha, va, _, _ = VAX[vn]
++        fx, fy = S.v[vn]['fx'], S.v[vn]['fy']
++        for b in S.v[vn]['labs']:
++            i = b['idx']
++            labelled[vn].add(i)
++            lists[i][ha].append(fx[0] * b['cx'] + fx[1])
++            lists[i][va].append(fy[0] * b['cy'] + fy[1])
++    obs = [[snap(float(np.median(lists[i][a]))) if lists[i][a] else None for a in range(3)] for i in range(N)]
++    rng = {}
++    for a in range(3):
++        lo, hi = [], []
++        for vn in VIEWS:
++            ha, va, _, _ = VAX[vn]
++            cm = S.v[vn]['cm']; fx, fy = S.v[vn]['fx'], S.v[vn]['fy']
++            occ = (cm >= 0) & (cm < 7)
++            if not occ.any():
++                continue
++            ys, xs = np.where(occ)
++            if ha == a:
++                w = [fx[0] * xs.min() + fx[1], fx[0] * xs.max() + fx[1]]
++            elif va == a:
++                w = [fy[0] * ys.min() + fy[1], fy[0] * ys.max() + fy[1]]
++            else:
++                continue
++            lo.append(min(w)); hi.append(max(w))
++        rng[a] = (snap(min(lo)) - G, snap(max(hi)) + G) if lo else (0.0, 0.3)
++    rng[2] = (0.0, max(rng[2][1], 0.01))
++    P, unknown = [], []
++    for i in range(N):
++        p = []
++        for a in range(3):
++            if obs[i][a] is None:
++                unknown.append((i, a))
++                p.append(snap(sizes[i][2] / 2) if a == 2 else snap((rng[a][0] + rng[a][1]) / 2))
++            else:
++                p.append(obs[i][a])
++        P.append(p)
++    active = list(range(N))
++
++    def label_pen(i, pos):
++        pen = 0.0
++        for vn in VIEWS:
++            if i in labelled[vn]:
++                continue
++            ha, va, _, _ = VAX[vn]
++            px, py = S.w2p(vn, pos[ha], pos[va])
++            wm = S.v[vn]['white']; H, W = wm.shape
++            xi, yi = int(round(px)), int(round(py))
++            x0, x1 = max(0, xi - 4), min(W, xi + 5); y0, y1 = max(0, yi - 4), min(H, yi + 5)
++            if x0 >= x1 or y0 >= y1 or wm[y0:y1, x0:x1].mean() < 0.3:
++                pen += 1.0
++        return pen
++
++    def phys_pen(i, pos):
++        old = P[i]; P[i] = pos
++        pen = 0.0
++        for j in range(N):
++            if j != i and overlap3(sizes, P, i, j):
++                pen += 1.0
++        b = pos[2] - sizes[i][2] / 2
++        sup = b < 1e-3
++        if not sup:
++            for j in range(N):
++                if j != i and overlap_xy(sizes, P, i, j) and abs(P[j][2] + sizes[j][2] / 2 - b) < 1e-3:
++                    sup = True
++                    break
++        P[i] = old
++        return pen * 3.0 + (0.0 if sup else 0.7)
++
++    def render_win(vn, Pp, win):
++        ha, va, da, ds = VAX[vn]
++        X0, Y0, X1, Y1 = win
++        out = np.full((Y1 - Y0, X1 - X0), 7, np.int8)
++        for j in sorted(active, key=lambda j: ds * Pp[j][da]):
++            xa, ya, xb, yb = S.rect(vn, j, Pp[j])
++            xa = max(xa, X0); ya = max(ya, Y0); xb = min(xb, X1); yb = min(yb, Y1)
++            if xa < xb and ya < yb:
++                out[ya - Y0:yb - Y0, xa - X0:xb - X0] = j % 7
++        return out
++
++    def base_maps(i):
++        others = [j for j in active if j != i]
++        maps = {}
++        for vn in VIEWS:
++            cm = S.v[vn]['cm']
++            B = (S.render(vn, P, others) == cm) & (cm >= 0)
++            maps[vn] = (B, int(B.sum()))
++        return maps
++
++    def img_score(i, pos, maps):
++        old = P[i]; P[i] = pos
++        s = 0
++        for vn in VIEWS:
++            B, tot = maps[vn]
++            H, W = B.shape
++            xa, ya, xb, yb = S.rect(vn, i, pos)
++            xa = max(xa, 0); ya = max(ya, 0); xb = min(xb, W); yb = min(yb, H)
++            s += tot
++            if xa < xb and ya < yb:
++                r = render_win(vn, P, (xa, ya, xb, yb))
++                cm = S.v[vn]['cm'][ya:yb, xa:xb]
++                s += int(((r == cm) & (cm >= 0)).sum()) - int(B[ya:yb, xa:xb].sum())
++        P[i] = old
++        return s
++
++    PH = [0.0]
++
++    def evalc(i, pos, maps):
++        return img_score(i, pos, maps) - 400.0 * label_pen(i, pos) - PH[0] * phys_pen(i, pos)
++
++    def axis_vals(i, a, step):
++        lo, hi = rng[a]
++        if a == 2:
++            lo = sizes[i][2] / 2
++        return [snap(float(v)) for v in np.arange(snap(lo), hi + 1e-9, step)]
++
++    def search(i, axes):
++        maps = base_maps(i)
++        best = (evalc(i, P[i], maps), list(P[i]))
++        if len(axes) == 1:
++            a = axes[0]
++            for v in axis_vals(i, a, G):
++                pos = list(P[i]); pos[a] = v
++                sc = evalc(i, pos, maps)
++                if sc > best[0] + 1e-9:
++                    best = (sc, pos)
++        else:
++            a, b = axes[0], axes[1]
++            for va in axis_vals(i, a, 2 * G):
++                for vb in axis_vals(i, b, 2 * G):
++                    pos = list(P[i]); pos[a] = va; pos[b] = vb
++                    sc = evalc(i, pos, maps)
++                    if sc > best[0] + 1e-9:
++                        best = (sc, pos)
++            c0 = list(best[1])
++            for da in (-G, 0, G):
++                for db in (-G, 0, G):
++                    pos = list(c0); pos[a] = snap(c0[a] + da); pos[b] = snap(c0[b] + db)
++                    sc = evalc(i, pos, maps)
++                    if sc > best[0] + 1e-9:
++                        best = (sc, pos)
++        changed = best[1] != P[i]
++        P[i] = best[1]
++        return changed
++
++    def global_obj(Pp):
++        Q, _ = settle(sizes, Pp)
++        mism = 0
++        for vn in VIEWS:
++            a, b = S.score(vn, Q, active)
++            mism += b - a
++        ov = sum(1 for i in range(N) for j in range(i + 1, N) if overlap3(sizes, Q, i, j))
++        return mism + 3000 * ov
++
++    unk_parts = sorted(set(i for i, a in unknown))
++    unk_axes = {i: [a for (j, a) in unknown if j == i] for i in unk_parts}
++    best_P = [list(p) for p in P]
++    best_obj = global_obj(P) if unk_parts else 0
++    for it in range(7):
++        if not unk_parts or time.time() - t0 > budget:
++            break
++        PH[0] = 0.0 if it < 2 else 1000.0
++        changed = False
++        for i in unk_parts:
++            if time.time() - t0 > budget:
++                break
++            ax = unk_axes[i]
++            if len(ax) == 3:
++                changed |= search(i, [0, 1])
++                changed |= search(i, [2])
++                changed |= search(i, [0, 2])
++                changed |= search(i, [1, 2])
++            else:
++                changed |= search(i, ax)
++        # swap step for identical-size parts consistent with their label observations
++        for i in unk_parts:
++            if time.time() - t0 > budget:
++                break
++            for j in range(N):
++                if j == i or sizes[j] != sizes[i]:
++                    continue
++                if all((obs[i][a] is None or abs(obs[i][a] - P[j][a]) < 1e-6) and
++                       (obs[j][a] is None or abs(obs[j][a] - P[i][a]) < 1e-6) for a in range(3)):
++                    cur = global_obj(P)
++                    P[i], P[j] = P[j], P[i]
++                    if global_obj(P) < cur:
++                        changed = True
++                    else:
++                        P[i], P[j] = P[j], P[i]
++        ob = global_obj(P)
++        if ob < best_obj:
++            best_obj = ob; best_P = [list(p) for p in P]
++        if not changed and it >= 2:
++            break
++    P = [[snap(c) for c in p] for p in best_P]
++    Q, sup = settle(sizes, P)
++    mism = {}
++    for vn in VIEWS:
++        a, b = S.score(vn, Q, active)
++        mism[vn] = b - a
++    overl = [[i, j] for i in range(N) for j in range(i + 1, N) if overlap3(sizes, Q, i, j)]
++    return dict(targets=Q, sizes=sizes, supports=sup, unknown=[list(u) for u in unknown],
++                mismatch_px=mism, overlaps=overl, secs=round(time.time() - t0, 2),
++                yaw=[float(p.get('target_yaw_deg', 0.0) or 0.0) for p in S.task['parts']])
++
++
++def run(args):
++    args = args or {}
++    ep = args.get('episode_dir', EP)
++    try:
++        res = reconstruct(ep, budget=float(args.get('budget_s', 25.0)))
++    except Exception as e:
++        return {'ok': False, 'error': repr(e)}
++    sizes = res['sizes']; Q = res['targets']; sup = res['supports']
++    order = sorted(range(len(Q)), key=lambda i: (round(Q[i][2] - sizes[i][2] / 2, 4), i))
++    res['build_order'] = order
++    try:
++        with open(os.path.join(ep, 'castle_plan.json'), 'w') as f:
++            json.dump(res, f)
++    except Exception as e:
++        res['write_error'] = repr(e)
++    return {'ok': True,
++            'targets': {str(i): [round(c, 4) for c in Q[i]] for i in range(len(Q))},
++            'supports': {str(i): sup[i] for i in range(len(Q))},
++            'build_order': order,
++            'mismatch_px': res['mismatch_px'], 'overlaps': res['overlaps'],
++            'n_unknown_coords': len(res['unknown']), 'secs': res['secs'],
++            'note': 'targets are part centers (m); place in build_order; z already consistent with supports.'}

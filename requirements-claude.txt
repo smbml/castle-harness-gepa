@@ -1,0 +1,2 @@
+# Optional installed SDK. The transport explicitly selects the host Claude CLI.
+claude-agent-sdk==0.2.189
